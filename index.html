@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paso a paso Spanish</title>
-<meta name="claude:search" content="A personal Spanish study app built around a 30-step grammar course. Hold a spoken or typed conversation with a Spanish tutor, review vocabulary flashcards with spaced repetition by tap or by voice, keep handwritten lesson notes with a typed-up copy, do the textbook's own exercises and uploaded worksheets as interactive practice with checked answers, generate similar exercises, and track streaks and accuracy by step. Blue and saffron tile-inspired look with a bottom tab bar on phones.">
+<meta name="claude:search" content="A personal Spanish study app built around a 30-step grammar course. Hold a spoken or typed conversation with a Spanish tutor, keep a homework (Tarea) checklist of exercises, flashcards and notes, review vocabulary flashcards with spaced repetition by tap or by voice, keep handwritten lesson notes with a typed-up copy, do the textbook's own exercises and uploaded worksheets as interactive practice with checked answers, generate similar exercises, and track streaks and accuracy by step. Blue and saffron tile-inspired look with a bottom tab bar on phones.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -62,7 +62,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 nav{display:flex;background:var(--surface);border-top:1px solid var(--line)}
 nav a{flex:1;text-align:center;padding:9px 4px 10px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14px;border-top:3px solid transparent;margin-top:-1px}
 nav a small{display:block;font-weight:400;font-size:11px}
-@media (max-width:420px){nav a{font-size:13px;padding-left:2px;padding-right:2px}}
+@media (max-width:460px){nav a{font-size:12px;padding-left:1px;padding-right:1px}nav a small{font-size:10px}}
+.task.done .grow{opacity:.6}.task.done b{text-decoration:line-through}
+.task input[type=checkbox]{width:22px;height:22px;flex:none}
 nav a[aria-current="page"]{color:var(--cobalt);border-top-color:var(--saffron)}
 main{overflow-y:auto;padding:20px 16px 32px;min-width:0}
 .wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
@@ -198,6 +200,7 @@ details summary{cursor:pointer;font-weight:600}
   <a href="#speak" data-tab="speak">Hablar<small>Speak</small></a>
   <a href="#cards" data-tab="cards">Tarjetas<small>Flashcards</small></a>
   <a href="#practice" data-tab="practice">Ejercicios<small>Exercises</small></a>
+  <a href="#tarea" data-tab="tarea">Tarea<small>Homework</small></a>
   <a href="#notes" data-tab="notes">Notas<small>Notes</small></a>
 </nav>
 
@@ -249,7 +252,7 @@ let R = null;                                                    // review sessi
 let db=null, uid=null, root=null, sample=null, tts=null, dict=null;
 let store="wait";                                                // wait | ok | none | slow
 let profile={step:10,also:[14,15]};
-const cards=new Map(), sets=new Map(), days=new Map(), notes=new Map();
+const cards=new Map(), sets=new Map(), days=new Map(), notes=new Map(), tasks=new Map();
 let assets=null, downloads=null;
 const ready={cards:false,days:false,sets:false};
 let lastField=null;
@@ -278,7 +281,7 @@ function heardEnglish(heard,target){
   const h=norm(heard).replace(/^to /,""), opts=String(target).replace(/\([^)]*\)/g,"").split(/[,;\/]/).map(x=>norm(x).replace(/^to /,"")).filter(Boolean);
   return opts.some(t=> h===t || (" "+h+" ").includes(" "+t+" ") || (t.length>4 && lev(h,t)<=1));
 }
-const tab = () => { const t=location.hash.slice(1); return ["today","speak","cards","practice","notes"].includes(t)?t:"today"; };
+const tab = () => { const t=location.hash.slice(1); return ["today","speak","cards","practice","notes","tarea"].includes(t)?t:"today"; };
 function aiError(e){
   const c=e && e.code;
   if(c==="standalone") return e.message;
@@ -416,6 +419,7 @@ function connect(d){
   root.onSnapshot(s=>{ got(s); if(s.exists) profile={step:10,also:[14,15],...s.data()}; soft(); },dead);
   root.collection("cards").onSnapshot(s=>{ got(s); cards.clear(); s.docs.forEach(x=>cards.set(x.id,{...x.data()})); if(!s.metadata.fromCache) ready.cards=true; soft(); },dead);
   root.collection("sets").onSnapshot(s=>{ got(s); sets.clear(); s.docs.forEach(x=>sets.set(x.id,{...x.data()})); if(!s.metadata.fromCache) ready.sets=true; soft(); },dead);
+  root.collection("tasks").onSnapshot(s=>{ got(s); tasks.clear(); s.docs.forEach(x=>tasks.set(x.id,{...x.data()})); soft(); },dead);
   root.collection("notes").onSnapshot(s=>{ got(s); notes.clear(); s.docs.forEach(x=>notes.set(x.id,{...x.data()})); soft(); },dead);
   root.collection("days").onSnapshot(s=>{ got(s); const k=dayKey(), mine=(dayDirty||dayWriting||!ready.days)?days.get(k):null, was=ready.days;
     const pending = !was ? days.get(k) : null;
@@ -886,6 +890,62 @@ function cardRows(shown){
     <button class="btn ghost danger" data-act="del-card" data-id="${esc(id)}">${U.armed==="c"+id?"Sure?":"Delete"}</button></div>`).join("") || `<p class="muted small">No cards match.</p>`;
 }
 
+/* ---------- tarea (homework list) ---------- */
+function addTask(t){ const id=root ? root.collection("tasks").doc().id : "local"+Date.now()+Math.random().toString(36).slice(2,6);
+  const x={...t,done:false,created:Date.now()}; tasks.set(id,x); if(root) root.collection("tasks").doc(id).set(x).catch(e=>console.error(e)); return id; }
+function setTaskDone(id,done){ const t=tasks.get(id); if(!t) return; const x={...t,done,...(done?{doneAt:Date.now()}:{})}; tasks.set(id,x); if(root) root.collection("tasks").doc(id).set(x).catch(e=>console.error(e)); }
+async function hwExercise(req){
+  const r=await ask(`Write an original Spanish practice exercise for an adult English speaker at A2 to B1. In their course, ${focusText()}.
+The learner's request for this homework: ${req.slice(0,1500)}
+Follow the request for topic, format and length (default 10 items, at most 20). Use everyday vocabulary and make sure each item has one clearly best answer. Write your own sentences; do not reproduce textbook sentences.
+Also pick which course step (1 to 30) it fits best from this list: ${STEPS.map((x,i)=>(i+1)+" "+x).join("; ")}.
+Return ONLY a JSON object: {"title": short English title, "instructions": one English sentence telling the learner what to do, "step": number, ${ITEM_SHAPE}}`);
+  const x=cleanSet(r,{src:"new"}), id=newSetId(); saveSet(id,x); addTask({kind:"ex",set:id,title:x.title});
+}
+async function hwCards(req){
+  const have=[...cards.values()].slice(0,250).map(c=>c.es);
+  const r=await ask(`Choose Spanish vocabulary flashcards for an adult English speaker at A2 to B1. In their course, ${focusText()}.
+The learner's request for this homework: ${req.slice(0,1500)}
+Follow the request for topic and number (default 10, at most 20). If they listed specific words, make a card for each.
+Do not include any of these, which are already in the deck: ${JSON.stringify(have)}
+For each card also say whether it is a verb. ${CONJ_SHAPE}
+Return ONLY a JSON array: [{"es": the Spanish word or short phrase (nouns with their article, verbs as infinitives), "en": the English meaning, "ex": one short, natural Spanish example sentence, "verb": true or false, "irregular": true or false, "pres": [5 forms], "pret": [5 forms], "imp": [5 forms]}] (leave out the three tense arrays when "verb" is false)`);
+  const list=(Array.isArray(r)?r:[]).filter(x=>x&&x.es&&x.en).slice(0,20); if(!list.length) throw {code:"bad_json"};
+  let n=0; list.forEach(x=>{ if(newCard(x.es,x.en,x.ex,profile.step,verbFields(x))) n++; });
+  addTask({kind:"cards",title:"Review "+n+" new flashcard"+(n===1?"":"s")+": "+req.slice(0,80),words:list.map(x=>String(x.es)).join(", ").slice(0,400)});
+}
+function viewTarea(){
+  loadBook();
+  const list=[...tasks.entries()].sort((a,b)=>(a[1].done-b[1].done)||((b[1].created||0)-(a[1].created||0))), left=list.filter(e=>!e[1].done).length;
+  const queued=new Set(list.filter(e=>!e[1].done).map(e=>e[1].book?"b"+e[1].book:"s"+e[1].set));
+  const ch=U.hwCh||profile.step, own=[...sets.entries()].filter(e=>!e[1].bookId).sort((a,b)=>(b[1].created||0)-(a[1].created||0));
+  const addBtn=(key,attrs)=>queued.has(key)?`<span class="pill">On my list</span>`:`<button class="btn" data-act="hw-add" ${attrs}>Add</button>`;
+  return `<h2>Tarea</h2>
+  <p class="muted">${list.length?(left?`${left} to do, ${list.length-left} done.`:"Everything is done. ¡Buen trabajo!"):"Your homework list is empty. Add to it below."}</p>
+  ${status()}
+  ${list.length?`<div class="card"><div class="list">${list.map(([id,t])=>{ const st=t.kind==="ex"?sets.get(t.book?"book-"+t.book:t.set):null;
+    return `<div class="li task ${t.done?"done":""}"><input type="checkbox" id="hw-done-${esc(id)}"${t.done?" checked":""} aria-label="Done: ${esc(t.title.slice(0,60))}">
+      <span class="grow">${t.kind==="note"?`<span class="transcript">${esc(t.title)}</span>`:`<b>${esc(t.title)}</b>`}${st&&st.done?" "+TICK:""}<br>
+        <span class="muted small">${t.kind==="note"?"Note":t.kind==="cards"?"Flashcards · "+esc(t.words||""):"Exercise"+(st&&st.last?` · last ${st.last.ok}/${st.last.total}`:"")} · added ${new Date(t.created).toLocaleDateString()}</span></span>
+      ${t.kind==="note"?"":`<button class="btn pri" data-act="hw-open" data-id="${esc(id)}"${U.busy?" disabled":""}>${t.kind==="cards"?"Review":"Open"}</button>`}
+      <button class="btn ghost danger" data-act="hw-del" data-id="${esc(id)}">${U.armed==="t"+id?"Sure?":"Remove"}</button></div>`; }).join("")}</div></div>`:""}
+  <div class="card stack"><strong>Add exercises I already have</strong>
+    <div class="row"><span class="muted small grow">Pick from the textbook's exercises or from My exercises.</span><button class="btn" data-act="hw-pick">${U.hwPick?"Hide":"Choose exercises"}</button></div>
+    ${U.hwPick?`<label for="hw-ch">Step${stepSelect("hw-ch",ch)}</label>
+      ${Array.isArray(BOOK)?`<div class="list">${BOOK.filter(x=>x.ch===ch).map(x=>`<div class="li"><span class="grow"><b>Exercise ${esc(x.id)}</b>${(sets.get("book-"+x.id)||{}).done?" "+TICK:""}<br><span class="muted small">${esc(x.text.slice(0,70))}…</span></span>${addBtn("b"+x.id,`data-book="${esc(x.id)}" data-step="${x.ch}"`)}</div>`).join("")||`<p class="muted small">This step has no numbered exercises.</p>`}</div>`
+        :BOOK==="fail"?`<p class="muted small">The textbook exercises couldn't be loaded.</p>`:`<div class="busy">Loading the book's exercises…</div>`}
+      ${own.length?`<strong>My exercises</strong><div class="list">${own.map(([id,x])=>`<div class="li"><span class="grow"><b>${esc(x.title)}</b>${x.done?" "+TICK:""}<br><span class="muted small">step ${x.step} · ${x.items.length} items</span></span>${addBtn("s"+id,`data-set="${esc(id)}"`)}</div>`).join("")}</div>`:""}`:""}</div>
+  <div class="card stack"><strong>Add an exercise from my teacher</strong>
+    <label for="hw-files">Photos, screenshots or a PDF (first 4 pages)<input type="file" id="hw-files" accept="image/*,application/pdf,.pdf" multiple></label>
+    <label for="hw-text">Or paste the exercise text<textarea id="hw-text" lang="es"></textarea></label>
+    <div class="row"><button class="btn pri" data-act="hw-upload"${U.busy?" disabled":""}>Add to my Tarea</button></div></div>
+  <div class="card stack"><strong>Ask for practice</strong>
+    <label for="hw-ask">Say what you want, for example "15 cards of food words for a restaurant" or "an exercise on preterite vs imperfect with travel sentences"<textarea id="hw-ask"></textarea></label>
+    <div class="row"><button class="btn pri" data-act="hw-make" data-kind="ex"${U.busy?" disabled":""}>Make an exercise</button><button class="btn pri" data-act="hw-make" data-kind="cards"${U.busy?" disabled":""}>Make flashcards</button></div></div>
+  <div class="card stack"><strong>Add a note to myself</strong>
+    <label for="hw-note">Note<textarea id="hw-note"></textarea></label>
+    <div class="row"><button class="btn" data-act="hw-note">Add note</button></div></div>`;
+}
 const TICK = `<span class="pill good" title="Completed with every answer correct">✓<span class="sr"> completed</span></span>`;
 function nextBook(s){ if(!s || !s.bookId || !Array.isArray(BOOK)) return null; const i=BOOK.findIndex(x=>x.id===s.bookId); return i>=0 && BOOK[i+1] || null; }
 function openBook(bid){ const id="book-"+bid; if(sets.get(id)){ startRun(id); return; }
@@ -942,7 +1002,7 @@ function viewPractice(){
 function render(){
   const t=tab(); document.querySelectorAll("#nav a").forEach(a=>{ if(a.dataset.tab===t) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
   const keep=$("#chat-input") ? $("#chat-input").value : "";
-  $("#main").innerHTML=`<div class="wrap">${t==="speak"?viewSpeak():t==="cards"?viewCards():t==="practice"?viewPractice():t==="notes"?viewNotes():viewToday()}</div>`;
+  $("#main").innerHTML=`<div class="wrap">${t==="speak"?viewSpeak():t==="cards"?viewCards():t==="practice"?viewPractice():t==="notes"?viewNotes():t==="tarea"?viewTarea():viewToday()}</div>`;
   if(t==="notes") showPages();
   if(keep && $("#chat-input")) $("#chat-input").value=keep;
   setSync();
@@ -1014,7 +1074,21 @@ const ACT = {
     busy("Setting up exercise "+ex.id+" again",async()=>{ const s=await bookSet(ex); saveSet(id,{...s,tries:old.tries||0,...(old.done?{done:true}:{})}); startRun(id); }); },
   "book-run"(b){ openBook(b.dataset.id); },
   "run-next"(){ const nx=nextBook(sets.get(S.run.id)); if(nx){ U.err=""; U.bookCh=nx.ch; openBook(nx.id); } },
-  "run-close"(){ S.run=null; U.err=""; render(); },
+  "run-close"(){ S.run=null; U.err=""; if(U.fromHw){ U.fromHw=false; location.hash="#tarea"; } else render(); },
+  "hw-pick"(){ U.hwPick=!U.hwPick; render(); },
+  "hw-add"(b){ const d=b.dataset; addTask(d.book?{kind:"ex",book:d.book,title:"Exercise "+d.book+" (step "+d.step+")"}:{kind:"ex",set:d.set,title:(sets.get(d.set)||{}).title||"Exercise"}); render(); },
+  "hw-open"(b){ const t=tasks.get(b.dataset.id); if(!t) return;
+    if(t.kind==="cards"){ location.hash="#cards"; return; }
+    if(t.book && !Array.isArray(BOOK)){ U.err="The book's exercises haven't loaded yet. Try again in a moment."; render(); return; }
+    if(t.set && !sets.get(t.set)){ U.err="That exercise was deleted from My exercises."; render(); return; }
+    U.fromHw=true; location.hash="#practice"; setTimeout(()=>{ U.fromHw=true; t.book?openBook(t.book):startRun(t.set); },0); },
+  "hw-del"(b){ const id=b.dataset.id; if(U.armed!=="t"+id){ U.armed="t"+id; b.textContent="Sure?"; return; } U.armed=""; tasks.delete(id); root && root.collection("tasks").doc(id).delete().catch(()=>{}); render(); },
+  "hw-note"(){ const el=$("#hw-note"), text=el.value.trim(); if(!text){ U.err="Type the note first."; render(); return; } addTask({kind:"note",title:text.slice(0,2000)}); render(); },
+  "hw-upload"(){ const files=[...$("#hw-files").files], text=$("#hw-text").value;
+    if(!files.length && !text.trim()){ U.err="Choose a photo or PDF of the exercise, or paste its text first."; render(); return; }
+    busy("Reading your teacher's exercise",async()=>{ const x=await importSet(files,text,""); const id=newSetId(); saveSet(id,x); addTask({kind:"ex",set:id,title:x.title}); }); },
+  "hw-make"(b){ const ask1=$("#hw-ask").value.trim(); if(!ask1){ U.err="Type what you want to practice first."; render(); return; }
+    b.dataset.kind==="cards" ? busy("Choosing flashcards",()=>hwCards(ask1)) : busy("Writing your exercise",()=>hwExercise(ask1)); },
   "run-retry"(){ startRun(S.run.id); },
   "run-check"(){ checkRun(); },
   "del-set"(b){ const id=b.dataset.id; if(U.armed!=="s"+id){ U.armed="s"+id; b.textContent="Sure?"; return; } U.armed=""; sets.delete(id); root && root.collection("sets").doc(id).delete().catch(()=>{}); render(); }
@@ -1043,6 +1117,8 @@ document.addEventListener("keydown",e=>{ if(e.key==="Enter" && e.target.id==="ch
   if(e.key==="Enter" && e.target.id==="conj-in"){ e.preventDefault(); ACT["conj-check"](); } });
 document.addEventListener("change",e=>{
   if(S.run && /^ans-\d+$/.test(e.target.id) && e.target.type==="checkbox"){ readAnswers(); return; }
+  if(/^hw-done-/.test(e.target.id)){ setTaskDone(e.target.id.slice(8),e.target.checked); render(); return; }
+  if(e.target.id==="hw-ch"){ U.hwCh=+e.target.value; render(); return; }
   if(e.target.id==="note-files"){ takeFiles(e.target.files); return; }
   if(e.target.id==="es-lang"){ esLang=e.target.value; try{ localStorage.setItem("paso.eslang",esLang); }catch(_){ } }
   if(e.target.id==="book-ch"){ U.bookCh=+e.target.value; render(); }
@@ -1057,7 +1133,7 @@ document.addEventListener("input",e=>{
 addEventListener("dragover",e=>{ if(e.dataTransfer && [...e.dataTransfer.types].includes("Files")){ e.preventDefault(); const d=$("#drop"); d && d.classList.add("over"); } });
 addEventListener("dragleave",()=>{ const d=$("#drop"); d && d.classList.remove("over"); });
 addEventListener("drop",e=>{ if(e.dataTransfer && e.dataTransfer.files.length){ e.preventDefault(); takeFiles(e.dataTransfer.files); } });
-addEventListener("hashchange",()=>{ if(V.live) V.stop(); U.err=""; U.note=""; U.armed=""; if(tab()!=="cards"&&R){ R=null; U.cards="home"; } render(); $("#main").scrollTop=0; });
+addEventListener("hashchange",()=>{ if(V.live) V.stop(); if(tab()!=="practice") U.fromHw=false; U.err=""; U.note=""; U.armed=""; if(tab()!=="cards"&&R){ R=null; U.cards="home"; } render(); $("#main").scrollTop=0; });
 
 /* ---------- start ---------- */
 function start(saved){
