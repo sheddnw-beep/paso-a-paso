@@ -956,7 +956,7 @@ function viewPractice(){
   if(S.run && sets.get(S.run.id)){
     const s=sets.get(S.run.id), run=S.run, res=run.res, ok=res?res.filter(r=>r.ok).length:0, nx=nextBook(s);
     const next=cls=>nx?`<button class="btn ${cls}" data-act="run-next"${U.busy?" disabled":""}>Next: ${esc(nx.id)} →</button>`:"";
-    return `<div class="row"><h2 class="grow">${esc(s.title)} ${s.done?TICK:""}</h2>${res?"":next("")}<button class="btn ghost" data-act="run-close">Close</button></div>
+    return `<div class="row"><h2 class="grow">${esc(s.title)}</h2>${res?"":next("")}<button class="btn ghost" data-act="run-close">Close</button></div>
     <p class="muted">${esc(s.instructions)} <span class="pill">Step ${s.step}</span></p>
     ${s.bookId&&!res?`<div class="row"><span class="muted small grow">Does this not match the book, or ask for typing where it shouldn't?</span><button class="btn ghost" data-act="book-rebuild"${U.busy?" disabled":""}>Set it up again</button></div>`:""}
     ${res?`<div class="card row"><strong class="grow" style="font-family:var(--display);font-weight:400;font-size:26px">${ok} / ${res.length}</strong>
@@ -978,7 +978,7 @@ function viewPractice(){
   <div class="card stack"><strong>Exercises from my textbook</strong>
     <label for="book-ch">Step${stepSelect("book-ch",U.bookCh||profile.step)}</label>
     ${Array.isArray(BOOK)?`<div class="list">${BOOK.filter(x=>x.ch===(U.bookCh||profile.step)).map(x=>{ const done=sets.get("book-"+x.id);
-      return `<div class="li"><span class="grow"><b>Exercise ${esc(x.id)}</b>${done&&done.done?" "+TICK:""}${done&&done.last?` <span class="pill ${done.last.ok===done.last.total?"good":""}">${done.last.ok}/${done.last.total}</span>`:""}<br><span class="muted small">${esc(x.text.slice(0,90))}…</span></span>
+      return `<div class="li"><span class="grow"><b>Exercise ${esc(x.id)}</b>${done&&done.last?` <span class="pill ${done.last.ok===done.last.total?"good":""}">${done.last.ok}/${done.last.total}</span>`:""}<br><span class="muted small">${esc(x.text.slice(0,90))}…</span></span>
       <button class="btn pri" data-act="book-run" data-id="${esc(x.id)}"${U.busy?" disabled":""}>${done?(done.last?"Redo":"Start"):"Start"}</button></div>`; }).join("")||`<p class="muted small">This step has no numbered exercises.</p>`}</div>`
     :BOOK==="fail"?`<p class="muted small">The textbook exercises couldn't be loaded. ${window.PASO?"Check the data repository and token in Settings; exercises.json must be in that repository.":"Reload the page to try again."}</p>`:`<div class="busy">Loading the book's exercises…</div>`}</div>
   <div class="card stack"><strong>Add another page or worksheet</strong>
@@ -993,7 +993,7 @@ function viewPractice(){
       <label for="gen-n">Items<select id="gen-n"><option>6</option><option selected>10</option><option>15</option></select></label></div>
     <div class="row"><button class="btn pri" data-act="gen-set"${U.busy?" disabled":""}>Write exercise</button></div></div>
   <div class="card stack"><strong>My exercises</strong>
-    ${list.length?`<div class="list">${list.map(([id,s])=>`<div class="li"><span class="grow"><b>${esc(s.title)}</b>${s.done?" "+TICK:""}<br><span class="muted small">${tag[s.src]||"Exercise"} · step ${s.step} · ${s.items.length} items${s.last?` · last ${s.last.ok}/${s.last.total}`:""}</span></span>
+    ${list.length?`<div class="list">${list.map(([id,s])=>`<div class="li"><span class="grow"><b>${esc(s.title)}</b><br><span class="muted small">${tag[s.src]||"Exercise"} · step ${s.step} · ${s.items.length} items${s.last?` · last ${s.last.ok}/${s.last.total}`:""}</span></span>
       <button class="btn pri" data-act="run" data-id="${esc(id)}">Start</button><button class="btn" data-act="similar" data-id="${esc(id)}"${U.busy?" disabled":""}>Similar</button>
       <button class="btn ghost danger" data-act="del-set" data-id="${esc(id)}">${U.armed==="s"+id?"Sure?":"Delete"}</button></div>`).join("")}</div>`
     :`<p class="muted small">Exercises you add or generate stay here with your last score, so you can repeat them before a lesson.</p>`}</div>`;
