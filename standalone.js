@@ -139,7 +139,10 @@ function openSettings(){
     d.addEventListener("close",()=>{ if(d.returnValue!=="save") return;
       const g=id=>document.getElementById(id).value.trim();
       Object.assign(cfg,{key:g("set-key"),model:g("set-model")||"claude-opus-5-6",repo:g("set-repo"),token:g("set-token")});
-      write("cfg",cfg); location.reload(); });
+      write("cfg",cfg);
+      if(read("cfg",{}).key!==cfg.key){ alert("This browser didn't keep the settings. That happens in a private or incognito tab, or in a browser set to clear site data. Open the app in a normal tab and enter them again."); return; }
+      const go=()=>location.reload();        // ask the browser not to clear this site's storage on its own
+      navigator.storage && navigator.storage.persist ? navigator.storage.persist().then(go,go) : go(); });
   }
   for(const [id,k] of [["set-key","key"],["set-model","model"],["set-repo","repo"],["set-token","token"]]) document.getElementById(id).value=cfg[k]||"";
   if(!d.open) d.showModal();
