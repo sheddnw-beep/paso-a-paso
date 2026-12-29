@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paso a paso Spanish</title>
+<meta name="claude:search" content="A personal Spanish study app built around a 30-step grammar course. Hold a spoken or typed conversation with a Spanish tutor, review vocabulary flashcards with spaced repetition by tap or by voice, do the textbook's own exercises and uploaded worksheets as interactive practice with checked answers, generate similar exercises, and track streaks and accuracy by step. Blue and saffron tile-inspired look with a bottom tab bar on phones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<style>
+/* Layout idea: one-screen app shell. Tile strip + wordmark on top, scrolling main, tab bar at the
+   bottom on phones and a left rail on wide screens. Cobalt ink on cool paper; saffron marks the one
+   thing to do next. */
+:root{
+  --paper:#f3f5fb; --surface:#ffffff; --ink:#14204a; --muted:#5a6690; --line:#d6dcef;
+  --cobalt:#1f3fbf; --cobalt-soft:#e4e9fb; --saffron:#f2b01e; --on-saffron:#2a1d00;
+  --good:#17805a; --good-soft:#dff3ea; --bad:#c2352b; --bad-soft:#fbe6e3;
+  --display:"Young Serif", Georgia, "Times New Roman", serif;
+  --body:"Schibsted Grotesk", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --r:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#0c1230; --surface:#151c44; --ink:#e9edfc; --muted:#9aa6d2; --line:#2b3569;
+    --cobalt:#93a8ff; --cobalt-soft:#1f2a61; --saffron:#f4bb38; --on-saffron:#2a1d00;
+    --good:#5fd0a2; --good-soft:#143a30; --bad:#ff8d82; --bad-soft:#48201f;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#0c1230; --surface:#151c44; --ink:#e9edfc; --muted:#9aa6d2; --line:#2b3569;
+  --cobalt:#93a8ff; --cobalt-soft:#1f2a61; --saffron:#f4bb38; --on-saffron:#2a1d00;
+  --good:#5fd0a2; --good-soft:#143a30; --bad:#ff8d82; --bad-soft:#48201f;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45;
+  display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:1fr;overflow:hidden}
+h1,h2,h3{font-family:var(--display);font-weight:400;margin:0;text-wrap:balance;line-height:1.1}
+p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+
+/* header */
+.top{grid-column:1/-1}
+.tiles{height:10px;background:
+  radial-gradient(circle at 10px 5px,var(--saffron) 0 3px,transparent 3.5px) 0 0/20px 10px,
+  linear-gradient(45deg,var(--cobalt) 25%,transparent 25% 75%,var(--cobalt) 75%) 0 0/20px 10px,
+  var(--cobalt-soft)}
+.bar{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.mark{font-family:var(--display);font-size:20px;letter-spacing:.01em}
+.mark b{color:var(--cobalt);font-weight:400}
+.sync{font-size:12px;color:var(--muted);margin-left:auto;display:flex;align-items:center;gap:6px}
+.sync i{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
+.sync.ok i{background:var(--good)} .sync.off i{background:var(--bad)}
+
+/* nav */
+nav{display:flex;background:var(--surface);border-top:1px solid var(--line)}
+nav a{flex:1;text-align:center;padding:9px 4px 10px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14px;border-top:3px solid transparent;margin-top:-1px}
+nav a small{display:block;font-weight:400;font-size:11px}
+nav a[aria-current="page"]{color:var(--cobalt);border-top-color:var(--saffron)}
+main{overflow-y:auto;padding:20px 16px 32px;min-width:0}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+@media (min-width:860px){
+  body{grid-template-columns:190px 1fr;grid-template-rows:auto 1fr}
+  nav{grid-row:2;grid-column:1;flex-direction:column;border-top:0;border-right:1px solid var(--line);padding:16px 0;gap:2px}
+  nav a{flex:none;text-align:left;padding:10px 18px;border-top:0;border-left:3px solid transparent;margin:0;font-size:15px}
+  nav a[aria-current="page"]{border-left-color:var(--saffron);background:var(--cobalt-soft)}
+  main{grid-row:2;grid-column:2;padding:32px 32px 48px}
+}
+
+/* pieces */
+.hero{position:relative;padding:6px 0 2px}
+.hero h1{font-size:clamp(34px,8vw,54px)}
+.hero h1 span{color:var(--saffron)}
+.hero p{color:var(--muted);margin-top:8px;max-width:60ch}
+h2{font-size:22px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>.grow{flex:1;min-width:0}
+.muted{color:var(--muted)} .small{font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.stat b{font-family:var(--display);font-weight:400;font-size:30px;display:block;line-height:1;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--muted)}
+.next{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.tile{display:block;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;cursor:pointer;text-decoration:none;color:inherit}
+.tile:hover{border-color:var(--cobalt)}
+.tile strong{display:block;font-family:var(--display);font-weight:400;font-size:20px}
+.tile span{font-size:13px;color:var(--muted)}
+.tile.primary{background:var(--saffron);border-color:var(--saffron);color:var(--on-saffron)}
+.tile.primary span{color:var(--on-saffron);opacity:.8}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:600;font-size:14px;min-height:40px}
+.btn:hover{border-color:var(--cobalt)}
+.btn.pri{background:var(--cobalt);border-color:var(--cobalt);color:var(--surface)}
+.btn.saf{background:var(--saffron);border-color:var(--saffron);color:var(--on-saffron)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--cobalt);padding:9px 8px}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:default}
+input[type=text],textarea,select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 12px;min-height:40px;width:100%;min-width:0}
+textarea{min-height:76px;resize:vertical}
+label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.accents{display:flex;gap:4px;flex-wrap:wrap}
+.accents button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--surface);cursor:pointer}
+.note{border-left:4px solid var(--saffron);background:var(--surface);padding:10px 12px;border-radius:0 10px 10px 0;font-size:14px}
+.note.err{border-left-color:var(--bad)}
+.pill{display:inline-block;font-size:12px;font-weight:600;border-radius:99px;padding:2px 9px;background:var(--cobalt-soft);color:var(--cobalt)}
+.pill.good{background:var(--good-soft);color:var(--good)} .pill.bad{background:var(--bad-soft);color:var(--bad)}
+.busy{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:14px}
+.busy::before{content:"";width:16px;height:16px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--cobalt);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.busy::before{animation:none}}
+
+/* chart */
+.days{display:flex;align-items:flex-end;gap:4px;height:84px;border-bottom:1px solid var(--line)}
+.days div{flex:1;background:var(--cobalt-soft);border-radius:4px 4px 0 0;min-height:2px}
+.days div.on{background:var(--cobalt)} .days div.today{background:var(--saffron)}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.acc{display:grid;grid-template-columns:minmax(0,1fr) 110px 44px;gap:8px;align-items:center;font-size:14px}
+.acc .track{height:8px;background:var(--cobalt-soft);border-radius:9px;overflow:hidden}
+.acc .track i{display:block;height:100%;background:var(--cobalt)}
+.acc .track i.low{background:var(--bad)}
+.acc b{font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
+
+/* chat */
+.chat{display:flex;flex-direction:column;gap:10px}
+.msg{max-width:86%;padding:10px 13px;border-radius:16px;border:1px solid var(--line);background:var(--surface);overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--cobalt);border-color:var(--cobalt);color:var(--surface);border-bottom-right-radius:4px}
+.msg.tu{align-self:flex-start;border-bottom-left-radius:4px}
+.msg .es{font-size:17px}
+.msg .tools{display:flex;gap:2px;flex-wrap:wrap;margin-top:4px}
+.msg .tools .btn{min-height:30px;padding:3px 8px;font-size:12px}
+.fix{align-self:flex-end;max-width:86%;font-size:13px;border-right:4px solid var(--saffron);padding:6px 10px;background:var(--surface);border-radius:10px 0 0 10px}
+.composer{position:sticky;bottom:-32px;background:var(--paper);padding:10px 0 12px;display:flex;gap:8px;align-items:center}
+.mic{flex:none;width:56px;height:56px;border-radius:50%;border:0;background:var(--saffron);color:var(--on-saffron);cursor:pointer;display:grid;place-items:center}
+.mic.live{background:var(--bad);color:#fff;animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 10px transparent}0%,100%{box-shadow:0 0 0 0 var(--bad-soft)}}
+@media (prefers-reduced-motion:reduce){.mic.live{animation:none}}
+.mic svg{width:26px;height:26px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 12px;font-size:14px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--cobalt);border-color:var(--cobalt);color:var(--surface)}
+
+/* flashcard */
+.flash{background:var(--surface);border:1px solid var(--line);border-radius:20px;min-height:230px;padding:24px 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;cursor:pointer;width:100%}
+.flash .front{font-family:var(--display);font-size:clamp(28px,7vw,40px);overflow-wrap:anywhere}
+.flash .back{font-size:20px;color:var(--cobalt);overflow-wrap:anywhere}
+.flash .ex{font-size:14px;color:var(--muted);font-style:italic}
+.grades{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grades .btn small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+.list{display:flex;flex-direction:column}
+.list .li{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);min-width:0}
+.list .li:first-child{border-top:0}
+.list .li .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+
+.conj{border-collapse:collapse;font-size:15px;margin:0 auto}
+.conj td{padding:2px 10px;text-align:left} .conj td:first-child{color:var(--muted)}
+.conj tr.hit td{font-weight:700;color:var(--cobalt)}
+.ends{width:100%;border-collapse:collapse;font-size:14px}
+.ends th,.ends td{border-top:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.ends th{color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}
+details summary{cursor:pointer;font-weight:600}
+/* exercise */
+.item{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item .q{font-size:17px;overflow-wrap:anywhere}
+.item .q b{color:var(--muted);font-weight:600;margin-right:6px;font-variant-numeric:tabular-nums}
+.item.ok input{border-color:var(--good)} .item.no input{border-color:var(--bad)}
+.item .fb{font-size:14px}
+.item .opts{display:flex;flex-direction:column;gap:4px}
+.item .opts label{flex-direction:row;align-items:center;gap:8px;font-size:16px;color:var(--ink)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="tiles" aria-hidden="true"></div>
+  <div class="bar">
+    <span class="mark">Paso <b>a</b> paso</span>
+    <span class="sync" id="sync"><i></i><span id="sync-text">Connecting</span></span>
+    <claude-share></claude-share>
+  </div>
+</header>
+<main id="main" tabindex="-1"></main>
+<nav id="nav" aria-label="Sections">
+  <a href="#today" data-tab="today">Hoy<small>Today</small></a>
+  <a href="#speak" data-tab="speak">Hablar<small>Speak</small></a>
+  <a href="#cards" data-tab="cards">Tarjetas<small>Flashcards</small></a>
+  <a href="#practice" data-tab="practice">Ejercicios<small>Exercises</small></a>
+</nav>
+
+<script src="standalone.js"></script>
+<script>
+"use strict";
+/* ---------- course map: the 30 steps of the user's textbook, by grammar topic ---------- */
+const STEPS = ["Nouns, articles, and adjectives","Estar, ser, and subject pronouns","Hay, question words, days, and months",
+"Numbers, dates, and time","Regular verbs in the present","Irregular verbs in the present","Ir and the future with ir a",
+"Adjectives and adverbs","Negatives and prepositions (por and para)","The indirect object and gustar","The direct object",
+"Reflexive verbs","The present subjunctive","The preterite","The imperfect, preterite vs. imperfect, double object pronouns",
+"Ser and estar in the present","Ser and estar in the preterite and imperfect","The present progressive","The past progressive",
+"The present subjunctive: more uses","Commands","Nouns, articles, adjectives, and pronouns in depth","The present perfect",
+"The past perfect and the passive voice","The future tense","The conditional","The present perfect subjunctive",
+"The imperfect subjunctive","The past perfect subjunctive","Idioms and time expressions"];
+const SCENES = {
+  libre:["Charla libre","an open, friendly chat about the learner's day, interests and plans"],
+  semana:["Mi semana","the learner tells what they did this week; draw out past tenses (preterite and imperfect)"],
+  restaurante:["En el restaurante","role-play: you are a waiter in a restaurant and the learner is the customer"],
+  viaje:["De viaje","role-play: travel situations such as the airport, a hotel desk, asking directions"],
+  medico:["En el médico","role-play: you are a doctor's receptionist, then the doctor; the learner describes how they feel"],
+  paso:["Mi paso actual","a conversation designed so the learner must use the grammar of their current course step"]
+};
+const TYPES = {
+  fill:["Fill in the blank","fill-in-the-blank sentences; show the infinitive or a hint in parentheses"],
+  translate:["Translate to Spanish","short English sentences to translate into Spanish"],
+  choice:["Multiple choice","multiple-choice items with exactly 4 options"],
+  rewrite:["Rewrite the sentence","sentences to transform (for example change the tense, or replace nouns with pronouns); say what to change in the prompt"],
+  mixed:["Mixed","a mix of fill-in-the-blank, translation and rewrite items"]
+};
+const STARTER = [["aunque","although, even though","Voy a salir aunque llueva."],["sin embargo","however","Estaba cansado; sin embargo, terminó el trabajo."],
+["de repente","suddenly","De repente, empezó a llover."],["apenas","hardly, barely","Apenas tengo tiempo."],["la costumbre","habit, custom","Es una costumbre de mi país."],
+["a pesar de","in spite of","Salimos a pesar del frío."],["mientras","while","Leo mientras espero."],["todavía","still, yet","Todavía no he comido."],
+["el recuerdo","memory, souvenir","Tengo buenos recuerdos de ese viaje."],["la cita","appointment, date","Tengo una cita con el dentista."],
+["ser","to be (identity, traits)","Fue un día perfecto."],["ir","to go","Ayer fuimos al mercado."],["tener","to have","Tuve que trabajar el sábado."],["estar","to be (state, place)","Estuve en casa toda la tarde."],
+["hacer","to do, to make","¿Qué hiciste anoche?"],["poder","to be able to","No pude dormir."],["decir","to say, to tell","Me dijo la verdad."],["querer","to want, to love","Quería ser médico de niño."],
+["venir","to come","Vinieron a visitarnos."],["dar","to give","Le di un regalo a mi madre."],["poner","to put","Puse las llaves en la mesa."],["saber","to know (facts, how to)","Supe la noticia ayer."],
+["pedir","to ask for, to order","Pidió un café con leche."],["dormir","to sleep","Dormí ocho horas."],["hablar","to speak","Hablábamos todos los días."],["comer","to eat","Comimos paella."],
+["vivir","to live","Vivía en Madrid."],["quedarse","to stay","Nos quedamos en casa anoche."],["acordarse de","to remember","No me acuerdo de su nombre."],["lograr","to achieve, to manage to","Por fin logré dormir."]];
+const PERSONS = ["yo","tú","él / ella / Ud.","nosotros","ellos / Uds."];
+const SPOKEN = ["yo","tú","él","nosotros","ellos"];
+const TENSES = {pres:"Presente",pret:"Pretérito",imp:"Imperfecto"};
+const CONJ_SHAPE = `For verbs give the conjugation in three indicative tenses, for exactly these five persons in this order: yo, tú, él/ella/usted, nosotros, ellos/ustedes (no vosotros). Give bare forms without subject pronouns; for reflexive verbs include the reflexive pronoun ("me levanto"); for verb phrases conjugate the whole phrase ("me doy cuenta de"). Set "irregular" to true if any of these fifteen forms departs from the regular pattern (irregular verbs, stem changes, spelling changes).`;
+
+/* ---------- state ---------- */
+const S = { chat:{scene:"libre",msgs:[]}, run:null };          // survives a republish (claude.hot)
+const U = { cards:"home", gen:null, err:"", busy:"", armed:"", note:"", autoSpeak:true, filter:"", enriching:false, enrichTried:false };
+let R = null;                                                    // review session
+let db=null, uid=null, root=null, sample=null, tts=null, dict=null;
+let store="wait";                                                // wait | ok | none | slow
+let profile={step:10,also:[14,15]};
+const cards=new Map(), sets=new Map(), days=new Map();
+const ready={cards:false,days:false,sets:false};
+let lastField=null;
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dayKey = (t=Date.now()) => { const d=new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+const norm = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[¿?¡!.,;:"“”'()]/g," ").replace(/\s+/g," ").trim();
+const normKeep = s => String(s ?? "").toLowerCase().replace(/[¿?¡!.,;:"“”'()]/g," ").replace(/\s+/g," ").trim();
+const bare = s => norm(s).replace(/^(el|la|los|las|un|una|unos|unas) /,"");
+function lev(a,b){ const m=[]; for(let i=0;i<=a.length;i++){ m[i]=[i]; } for(let j=1;j<=b.length;j++) m[0][j]=j;
+  for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++) m[i][j]=Math.min(m[i-1][j]+1,m[i][j-1]+1,m[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return m[a.length][b.length]; }
+function heardMatches(heard, target){
+  const h=bare(heard), opts=String(target).split(/[\/;]/).map(bare).filter(Boolean);
+  return opts.some(t => h===t || (" "+h+" ").includes(" "+t+" ") || (t.length>4 && lev(h,t)<=1));
+}
+const stepName = n => "Step "+n+": "+STEPS[n-1];
+const also = () => (profile.also||[]).filter(n=>n>=1&&n<=30&&n!==profile.step);
+const focusText = () => "their main focus is "+stepName(profile.step)+(also().length?"; they are also working on "+also().map(stepName).join(" and "):"");
+const stripPron = s => s.replace(/^(yo|tu|el|ella|usted|ud|nosotros|nosotras|ellos|ellas|ustedes|uds) /,"");
+function heardEnglish(heard,target){
+  const h=norm(heard).replace(/^to /,""), opts=String(target).replace(/\([^)]*\)/g,"").split(/[,;\/]/).map(x=>norm(x).replace(/^to /,"")).filter(Boolean);
+  return opts.some(t=> h===t || (" "+h+" ").includes(" "+t+" ") || (t.length>4 && lev(h,t)<=1));
+}
+const tab = () => { const t=location.hash.slice(1); return ["today","speak","cards","practice"].includes(t)?t:"today"; };
+function aiError(e){
+  const c=e && e.code;
+  if(c==="standalone") return e.message;
+  if(c==="no_ai") return "Claude isn't available in this view, so this feature is off. Open the page on claude.ai while signed in.";
+  if(c==="not_granted") return "Claude access is turned off for this page. Allow it in the page's Permissions menu, then try again.";
+  if(c==="rate_limited") return "Claude is busy right now. Wait a minute and try again.";
+  if(c==="pdf") return "The PDF couldn't be opened here. Take a screenshot of the page and upload that instead.";
+  if(c==="bad_json") return "Claude's answer came back in a form the page couldn't read. Try again.";
+  return "That didn't work. Check your connection and try again.";
+}
+function parseJSON(t){
+  const a=t.indexOf("{"), b=t.indexOf("["); const s=(b>=0 && (a<0 || b<a)) ? b : a;
+  if(s<0) throw {code:"bad_json"};
+  const e=t.lastIndexOf(t[s]==="{" ? "}" : "]");
+  try { return JSON.parse(t.slice(s,e+1)); } catch(_){ throw {code:"bad_json"}; }
+}
+async function ask(prompt, opts={}){
+  if(!sample) throw {code:"no_ai"};
+  const o={cache:false}; if(opts.images && opts.images.length) o.images=opts.images;
+  const r=await sample(prompt,o);
+  return parseJSON(r.text || "");
+}
+async function busy(label, fn){
+  U.busy=label; U.err=""; render();
+  try { await fn(); } catch(e){ console.error(e); U.err=aiError(e); }
+  U.busy=""; render();
+}
+
+/* ---------- speaking and listening ---------- */
+function say(text, lang="es", rate=1){
+  if(!text) return;
+  if(tts){ tts.speak(String(text).slice(0,1900),{language:lang,rate}).catch(()=>{}); return; }
+  try { if(window.speechSynthesis){ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang=lang==="es"?"es-MX":"en-US"; u.rate=rate; speechSynthesis.speak(u); } } catch(_){}
+}
+function hush(){ try{ tts && tts.stop(); }catch(_){ } try{ window.speechSynthesis && speechSynthesis.cancel(); }catch(_){ } }
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const V = { live:false, blocked:false, fin:"", part:"", onText:null, onEnd:null, rec:null,
+  kind(){ return this.blocked ? null : dict ? "dictation" : SR ? "speech" : null; },
+  setLive(b){ this.live=b; document.querySelectorAll(".mic").forEach(m=>{ m.classList.toggle("live",b); m.setAttribute("aria-pressed",b); }); },
+  emit(){ this.onText && this.onText((this.fin+" "+this.part).trim()); },
+  end(){ this.setLive(false); const cb=this.onEnd; this.onEnd=null; this.onText=null; cb && cb(this.fin.trim()); },
+  fail(msg){ U.note=msg; },
+  start(lang,onText,onEnd){       // must run straight from a click
+    hush(); this.fin=""; this.part=""; this.onText=onText; this.onEnd=onEnd;
+    if(dict){
+      dict.start(lang==="es"?{language:"es"}:undefined).catch(e=>{
+        if(e.code==="not_granted"){ this.blocked=true; this.fail("Voice input is switched off for this page. You can type instead, or use the microphone key on your keyboard."); render(); }
+        else if(e.code==="unavailable"){ dict=null; this.fail(SR?"Tap the microphone again.":"Voice input isn't offered in this view. Type instead, or use the microphone key on your phone's keyboard."); render(); }
+        else if(e.code!=="stopped" && e.code!=="dismissed"){ this.fail("The microphone didn't start. Tap it again."); render(); }
+      });
+      return;
+    }
+    if(SR){
+      try{
+        const r=this.rec=new SR(); r.lang=lang==="es"?"es-MX":"en-US"; r.interimResults=true; r.continuous=true;
+        r.onresult=ev=>{ let f="",p=""; for(const x of ev.results){ if(x.isFinal) f+=x[0].transcript+" "; else p+=x[0].transcript; } this.fin=f.trim(); this.part=p; this.emit(); };
+        r.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"||ev.error==="audio-capture"){ this.blocked=true; this.fail("Voice input isn't available in this view. Type instead, use the microphone key on your phone's keyboard, or open this page in Chrome."); } };
+        r.onend=()=>{ if(this.part){ this.fin=(this.fin+" "+this.part).trim(); this.part=""; } const wasBlocked=this.blocked; this.end(); if(wasBlocked) render(); };
+        r.start(); this.setLive(true);
+      }catch(_){ this.blocked=true; this.end(); render(); }
+    }
+  },
+  stop(){ if(dict && dict.active()){ dict.stop().catch(()=>{}); } else if(this.rec){ try{ this.rec.stop(); }catch(_){ } } }
+};
+function wireDictation(){
+  dict.onPartial(({text})=>{ V.part=text; V.emit(); });
+  dict.onFinal(({text})=>{ V.fin+=text; V.part=""; V.emit(); });
+  dict.onState(({state})=>{ if(state==="idle"){ if(V.onEnd||V.live) V.end(); } else V.setLive(true); });
+}
+const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const micBtn = (act,label) => V.kind() ? `<button class="mic" data-act="${act}" aria-label="${esc(label)}" aria-pressed="false">${MIC}</button>` : "";
+
+/* ---------- saved data ---------- */
+function setSync(){
+  const el=$("#sync"), t=$("#sync-text");
+  el.className="sync"+(store==="ok"?" ok":store==="none"?" off":"");
+  t.textContent = store==="ok" ? (window.PASO ? PASO.label() : "Saved to your account") : store==="none" ? "Not saving" : store==="slow" ? "Can't reach saved data yet" : "Connecting";
+}
+function soft(){
+  setSync();
+  const a=document.activeElement;
+  if(U.busy || R || V.live) return;
+  if(a && $("#main").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
+  if(tab()==="speak" || (tab()==="practice" && S.run)) return;
+  render();
+}
+let dayDirty=false, dayWriting=false;
+function logDay(delta, ch){
+  const k=dayKey(), d={...(days.get(k)||{})};
+  for(const f in delta) d[f]=(d[f]||0)+delta[f];
+  if(ch){ const m={...(d.ch||{})}, cur=m[ch.n]||[0,0]; m[ch.n]=[cur[0]+ch.ok,cur[1]+ch.total]; d.ch=m; }
+  days.set(k,d); dayDirty=true; flushDay();
+}
+async function flushDay(){
+  if(!root || !ready.days || dayWriting || !dayDirty) return;
+  dayWriting=true;
+  while(dayDirty){ dayDirty=false; const k=dayKey(); try{ await root.collection("days").doc(k).set(days.get(k)); }catch(e){ console.error(e); break; } }
+  dayWriting=false;
+}
+function saveCard(id, c){ cards.set(id,c); if(root) root.collection("cards").doc(id).set(c).catch(e=>console.error(e)); }
+const freshFacet = () => ({due:Date.now(),ivl:0,ease:2.5,reps:0,lapses:0});
+function verbFields(x){
+  const ok=t=>Array.isArray(x[t]) && x[t].length===5 && x[t].every(f=>typeof f==="string" && f.trim());
+  if(x && x.verb && ok("pres") && ok("pret") && ok("imp")) return {v:1,irr:!!x.irregular,conj:{pres:x.pres.map(f=>f.trim()),pret:x.pret.map(f=>f.trim()),imp:x.imp.map(f=>f.trim())},cj:freshFacet()};
+  return {v:0};
+}
+function newCard(es,en,ex,step,extra){
+  es=String(es||"").trim(); en=String(en||"").trim(); if(!es||!en) return false;
+  for(const c of cards.values()) if(norm(c.es)===norm(es)) return false;
+  const id = root ? root.collection("cards").doc().id : "local"+Date.now()+Math.random().toString(36).slice(2,7);
+  saveCard(id,{es,en,ex:String(ex||"").trim(),step:step||0,...freshFacet(),created:Date.now(),...(extra||{})});
+  return true;
+}
+const unchecked = () => [...cards.entries()].filter(([,c])=>c.v===undefined);
+async function enrich(){            // ask Claude which cards are verbs and how they conjugate
+  const todo=unchecked().slice(0,30);
+  if(U.enriching || !sample || !todo.length) return;
+  U.enriching=true; U.enrichTried=true; soft();
+  try{
+    const r=await ask(`For each Spanish flashcard below, say whether it is a verb (an infinitive, or a verb phrase built on one such as "darse cuenta de"). ${CONJ_SHAPE}
+Return ONLY a JSON array with one entry per card: [{"i": the index given, "verb": true or false, "irregular": true or false, "pres": [5 forms], "pret": [5 forms], "imp": [5 forms]}] (leave out the three tense arrays when "verb" is false)
+Cards: ${JSON.stringify(todo.map(([,c],i)=>({i,es:c.es,en:c.en})))}`);
+    (Array.isArray(r)?r:[]).forEach(x=>{ const t=todo[x.i]; const c=t && cards.get(t[0]); if(c && c.v===undefined) saveCard(t[0],{...c,...verbFields(x)}); });
+  }catch(e){ console.error(e); }
+  U.enriching=false; soft();
+  }
+function saveSet(id, s){ sets.set(id,s); if(root) root.collection("sets").doc(id).set(s).catch(e=>console.error(e)); }
+function connect(d){
+  db=d; root=db.doc("data/users/"+uid+"/profile");
+  const slow=setTimeout(()=>{ if(store==="wait"){ store="slow"; soft(); } },10000);
+  const got=snap=>{ if(!snap.metadata.fromCache){ clearTimeout(slow); store="ok"; } };
+  const dead=()=>{ clearTimeout(slow); store="none"; soft(); };
+  root.onSnapshot(s=>{ got(s); if(s.exists) profile={step:10,also:[14,15],...s.data()}; soft(); },dead);
+  root.collection("cards").onSnapshot(s=>{ got(s); cards.clear(); s.docs.forEach(x=>cards.set(x.id,{...x.data()})); if(!s.metadata.fromCache) ready.cards=true; soft(); },dead);
+  root.collection("sets").onSnapshot(s=>{ got(s); sets.clear(); s.docs.forEach(x=>sets.set(x.id,{...x.data()})); if(!s.metadata.fromCache) ready.sets=true; soft(); },dead);
+  root.collection("days").onSnapshot(s=>{ got(s); const k=dayKey(), mine=(dayDirty||dayWriting||!ready.days)?days.get(k):null, was=ready.days;
+    const pending = !was ? days.get(k) : null;
+    days.clear(); s.docs.forEach(x=>days.set(x.id,{...x.data()}));
+    if(!s.metadata.fromCache) ready.days=true;
+    if(was && mine) days.set(k,mine);
+    else if(!was && pending){ const base=days.get(k)||{}, d={...base}; for(const f in pending){ if(f==="ch"){ const m={...(base.ch||{})}; for(const n in pending.ch){ const c=m[n]||[0,0]; m[n]=[c[0]+pending.ch[n][0],c[1]+pending.ch[n][1]]; } d.ch=m; } else d[f]=(base[f]||0)+pending[f]; } days.set(k,d); dayDirty=true; }
+    flushDay(); soft(); },dead);
+}
+
+/* ---------- spaced repetition ----------
+   Every card has a meaning track (Spanish to English and back, alternating). A verb card also has a
+   conjugation track (one tense and person per question). Irregular verbs get intervals 1.2 times
+   shorter, so they come up about 20% more often, until their conjugation interval reaches 21 days. */
+const hasConj = c => c.v===1 && c.conj && ["pres","pret","imp"].every(t=>Array.isArray(c.conj[t]) && c.conj[t].length===5);
+const boosted = c => !!c.irr && hasConj(c) && !(c.cj && c.cj.ivl>=21);
+function schedule(f,g,boost){   // g: 0 again, 1 hard, 2 good, 3 easy
+  let {ivl=0,ease=2.5,reps=0,lapses=0}=f; const now=Date.now(); let due;
+  if(g===0){ reps=0; ivl=0; lapses++; ease=Math.max(1.3,ease-.2); due=now+5*60000; }
+  else{
+    if(reps===0) ivl=g===3?3:1; else if(reps===1) ivl=g===1?2:g===2?3:5;
+    else ivl=Math.max(ivl+1,Math.round(ivl*(g===1?1.2:g===2?ease:ease*1.3)));
+    if(boost) ivl=Math.max(1,Math.round(ivl/1.2));
+    ease=Math.max(1.3,ease+(g===1?-.15:g===3?.15:0)); reps++;
+    const d=new Date(); d.setHours(4,0,0,0); due=d.getTime()+ivl*864e5;
+  }
+  return {ivl,ease,reps,lapses,due,last:now};
+}
+function dueItems(){
+  const now=Date.now(), out=[];
+  for(const [id,c] of cards){
+    if((c.due||0)<=now) out.push({id,k:"m",due:c.due||0});
+    if(hasConj(c) && ((c.cj && c.cj.due)||0)<=now) out.push({id,k:"c",due:(c.cj && c.cj.due)||0});
+  }
+  return out.sort((a,b)=>a.due-b.due);
+}
+function makeQ(){
+  const it=R.queue[R.i], c=cards.get(it.id); if(!c) return null;
+  if(it.k==="m") return {type:(c.seen||0)%2 ? "en-es" : "es-en"};
+  const miss=(c.cj && c.cj.miss)||[]; let key;
+  if(miss.length && Math.random()<.5) key=miss[Math.floor(Math.random()*miss.length)];
+  else key=["pres","pret","imp"][Math.floor(Math.random()*3)]+"-"+Math.floor(Math.random()*5);
+  const [tense,person]=key.split("-"); return {type:"conj",tense,person:+person};
+}
+const qAnswer = (c,q) => q.type==="es-en" ? c.en : q.type==="en-es" ? c.es : c.conj[q.tense][q.person];
+function startReview(voice, anyway){
+  let q=dueItems().map(x=>({...x,r:Math.pow(Math.random(),1/(boosted(cards.get(x.id))?1.2:1))})).sort((a,b)=>b.r-a.r).slice(0,30);   // a mixed 30 of what is due
+  if(!q.length && anyway){
+    const all=[]; for(const [id,c] of cards){ all.push({id,k:"m",w:boosted(c)?1.2:1}); if(hasConj(c)) all.push({id,k:"c",w:boosted(c)?1.2:1}); }
+    q=all.map(x=>({...x,r:Math.pow(Math.random(),1/x.w)})).sort((a,b)=>b.r-a.r).slice(0,20);
+  }
+  q=q.map(x=>({id:x.id,k:x.k})).sort(()=>Math.random()-.5); if(!q.length) return;
+  R={queue:q,i:0,flipped:false,voice,heard:null,match:false,note:"",done:0,ok:0,q:null};
+  R.q=makeQ(); U.cards="review"; render(); if(voice) promptCard();
+}
+function promptCard(){
+  const c=cards.get(R.queue[R.i].id), q=R.q; if(!c || !q || !R.voice) return;
+  if(q.type==="es-en") say(c.es,"es"); else if(q.type==="en-es") say(c.en,"en");
+  else say(c.es+". "+TENSES[q.tense]+". "+SPOKEN[q.person]+".","es");
+}
+function judge(text){
+  const c=cards.get(R.queue[R.i].id), q=R.q, ans=qAnswer(c,q); R.heard=text; R.note="";
+  if(q.type==="es-en") R.match=heardEnglish(text,c.en);
+  else if(q.type==="en-es") R.match=heardMatches(text,c.es);
+  else if(R.voice) R.match=stripPron(norm(text))===norm(ans);
+  else{ const t=stripPron(normKeep(text).replace(/^tú /,"tu ").replace(/^él /,"el ")), plain=stripPron(norm(text));
+    R.match = t===normKeep(ans) || normKeep(text)===normKeep(ans);
+    if(!R.match && plain===norm(ans)) R.note="Only the accent mark is off, and in this tense it changes the meaning."; }
+}
+function gradeCard(g){
+  const it=R.queue[R.i], c=cards.get(it.id); if(!c) return;
+  if(it.k==="m") saveCard(it.id,{...c,...schedule(c,g,boosted(c)),seen:(c.seen||0)+1});
+  else{ const key=R.q.tense+"-"+R.q.person; let miss=((c.cj && c.cj.miss)||[]).filter(x=>x!==key); if(g===0) miss.push(key);
+    saveCard(it.id,{...c,cj:{...schedule(c.cj||{},g,boosted(c)),miss:miss.slice(-8)}}); }
+  R.done++; if(g>0) R.ok++; else if(R.queue.length<60) R.queue.push({id:it.id,k:it.k});
+  logDay({cards:1,cardOk:g>0?1:0});
+  R.i++; R.flipped=false; R.heard=null; R.match=false; R.note="";
+  while(R.i<R.queue.length && !(R.q=makeQ())) R.i++;
+  if(R.i>=R.queue.length){ U.cards="done"; render(); return; }
+  render(); if(R.voice) promptCard(); else { const f=$("#conj-in"); f && f.focus(); }
+}
+
+/* ---------- conversation ---------- */
+function chatPrompt(){
+  const sc=SCENES[S.chat.scene]||SCENES.libre;
+  const log=S.chat.msgs.slice(-16).map(m=>(m.who==="me"?"LEARNER: ":"TUTOR: ")+m.es).join("\n");
+  return `You are Lucía, a warm, patient Spanish conversation tutor. The learner is an adult English speaker at roughly A2 to B1 who also takes lessons with a human tutor. They are working through a 30-step grammar course; ${focusText()}.
+Scenario: ${sc[1]}.
+Rules for "reply": Spanish only, 1 to 3 short sentences, vocabulary a B1 learner can follow, natural spoken style. Always end with a question or prompt that keeps the learner talking. Where it fits, invite the grammar of their main focus step, and now and then of the other steps they are working on.
+The learner's messages may come from speech-to-text: ignore punctuation, capitalization, accent marks and odd transcriptions; correct only real grammar or word-choice errors.
+Return ONLY a JSON object: {"reply": string, "en": English translation of reply, "fix": "" if the learner's last message was fine or there is none, otherwise one or two short English sentences naming the most important error and giving the corrected Spanish, "words": array of at most 2 {"es","en"} items from your reply that this learner may not know (may be empty)}
+${log ? "Conversation so far:\n"+log+"\nReply to the learner's last message." : "Start the conversation now with a greeting and a first question that fits the scenario."}`;
+}
+async function tutorTurn(){
+  await busy("Lucía is thinking",async()=>{
+    const r=await ask(chatPrompt());
+    const m={who:"tu",es:String(r.reply||""),en:String(r.en||""),words:Array.isArray(r.words)?r.words.slice(0,2):[]};
+    if(r.fix){ const last=[...S.chat.msgs].reverse().find(x=>x.who==="me"); if(last) last.fix=String(r.fix); }
+    S.chat.msgs.push(m);
+    if(U.autoSpeak) say(m.es,"es");
+  });
+  const m=$("#main"); m.scrollTop=m.scrollHeight;
+}
+function sendChat(text){
+  text=String(text||"").trim(); if(!text || U.busy) return;
+  S.chat.msgs.push({who:"me",es:text}); logDay({chatTurns:1}); tutorTurn();
+}
+
+/* ---------- exercises ---------- */
+function cleanSet(r, extra){
+  const items=(Array.isArray(r.items)?r.items:[]).map(x=>({q:String(x.q||""),a:String(x.a||""),alt:Array.isArray(x.alt)?x.alt.map(String).slice(0,6):[],
+    ...(Array.isArray(x.choices)&&x.choices.length>1?{choices:x.choices.map(String).slice(0,6)}:{})})).filter(x=>x.q&&x.a).slice(0,40);
+  if(!items.length) throw {code:"bad_json"};
+  let step=parseInt(r.step,10); if(!(step>=1&&step<=30)) step=extra.step||profile.step;
+  return {title:String(r.title||"Practice").slice(0,80),instructions:String(r.instructions||"").slice(0,400),items,step,created:Date.now(),...extra,step};
+}
+const ITEM_SHAPE = `"items":[{"q": the prompt shown to the learner (use ___ for a blank and put the infinitive or hint in parentheses), "a": the best answer, only the text the learner should type, "alt": [other fully acceptable answers], "choices": [the options, only for multiple-choice items]}]`;
+async function genSet(step,type,n){
+  const r=await ask(`Write an original Spanish practice exercise for an adult English speaker at A2 to B1.
+Grammar focus: ${stepName(step)}. Exercise type: ${TYPES[type][1]}. Number of items: ${n}.
+Use everyday vocabulary, vary the subjects and situations, and make sure each item has one clearly best answer. Write your own sentences; do not reproduce textbook sentences.
+Return ONLY a JSON object: {"title": short English title, "instructions": one English sentence telling the learner what to do, ${ITEM_SHAPE}}`);
+  return cleanSet(r,{src:"new",step});
+}
+async function similarSet(base){
+  const r=await ask(`Here is a Spanish exercise a learner (A2 to B1) was given. Write a NEW exercise that practices exactly the same point, in the same format and at the same difficulty, with the same number of items (${Math.min(base.items.length,20)}), but with different sentences, subjects and vocabulary.
+Instructions: ${base.instructions}
+Model items: ${JSON.stringify(base.items.slice(0,8).map(x=>({q:x.q,a:x.a,...(x.choices?{choices:x.choices}:{})})))}
+Return ONLY a JSON object: {"title": short English title, "instructions": one English sentence, ${ITEM_SHAPE}}`);
+  return cleanSet(r,{src:"similar",step:base.step});
+}
+async function shrink(file){
+  const bmp=await createImageBitmap(file); const k=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas"); c.width=Math.round(bmp.width*k); c.height=Math.round(bmp.height*k);
+  c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+  return await new Promise(res=>c.toBlob(res,"image/jpeg",.85));
+}
+function pageList(str,n){
+  const out=[]; for(const part of String(str||"").split(",")){ const m=part.match(/(\d+)\s*(?:-\s*(\d+))?/); if(!m) continue;
+    for(let p=+m[1]; p<=(m[2]?+m[2]:+m[1]) && out.length<6; p++) if(p>=1 && p<=n && !out.includes(p)) out.push(p); }
+  if(!out.length) for(let p=1;p<=Math.min(n,4);p++) out.push(p);
+  return out;
+}
+async function pdfImages(file,pages){
+  if(!window.pdfjsLib) throw {code:"pdf"};
+  const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise, out=[];
+  for(const p of pageList(pages,doc.numPages)){
+    const page=await doc.getPage(p), base=page.getViewport({scale:1}), vp=page.getViewport({scale:Math.min(2.5,1500/Math.max(base.width,base.height))});
+    const c=document.createElement("canvas"); c.width=Math.ceil(vp.width); c.height=Math.ceil(vp.height);
+    await page.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+    out.push(await new Promise(res=>c.toBlob(res,"image/jpeg",.85)));
+  }
+  return out;
+}
+async function importSet(files,text,pages){
+  const images=[]; for(const f of files){ if(images.length>=6) break; if(/^image\//.test(f.type)) images.push(await shrink(f)); else if(f.type==="application/pdf" || /\.pdf$/i.test(f.name)) images.push(...await pdfImages(f,pages)); }
+  images.splice(6);
+  if(!images.length && !text.trim()) throw {code:"empty"};
+  const r=await ask(`The learner is studying Spanish from a textbook and has ${images.length?"photographed":"pasted"} an exercise from it so they can do it interactively. Reproduce the exercise faithfully: keep the instructions and every item in order, exactly as written (use ___ for blanks). Then solve each item yourself to supply the answer.
+If there are several exercises on the page, include them all in order and start each item's prompt with its exercise number or label.
+Also pick which course step (1 to 30) it belongs to from this list: ${STEPS.map((s,i)=>(i+1)+" "+s).join("; ")}.
+${text.trim()?"Pasted text:\n"+text.trim().slice(0,8000)+"\n":""}Return ONLY a JSON object: {"title": short English title, "instructions": the instructions in English, "step": number, ${ITEM_SHAPE}}`,{images});
+  return cleanSet(r,{src:"book"});
+}
+let BOOK=null;                      // the textbook's exercises: null, "loading", "fail" or an array
+function loadBook(){
+  if(BOOK) return; BOOK="loading";
+  (window.PASO ? PASO.book() : fetch("exercises.json").then(r=>{ if(!r.ok) throw 0; return r.json(); })).then(d=>{ if(!Array.isArray(d)) throw 0; BOOK=d; soft(); }).catch(()=>{ BOOK="fail"; soft(); });
+}
+async function bookSet(ex){
+  const r=await ask(`Below is the raw text of one exercise from the learner's Spanish textbook, followed by the book's answer key for it. Turn it into an interactive exercise.
+- Reproduce the instructions in English (keep any example) and every item, in order, worded exactly as printed.
+- The blanks were lost when the text was extracted: put ___ wherever the learner has to write something.
+- The raw text may run on into the lesson that follows the exercise, and may contain stray page headers. Ignore all of that; the answer key shows how many items there are.
+- Take each answer from the answer key. Where the key gives alternatives ("or", "/"), put the first in "a" and the others in "alt". Leave explanatory notes in parentheses out of "a". Where the key says answers will vary, write a good model answer.
+- If the exercise has parts (A, B, C), start each item's prompt with its part letter.
+Raw text:
+${ex.text}
+Answer key:
+${ex.key}
+Return ONLY a JSON object: {"title": short English title, "instructions": string, ${ITEM_SHAPE}}`);
+  const s=cleanSet(r,{src:"book",step:ex.ch,bookId:ex.id});
+  return {...s,title:("Exercise "+ex.id+": "+s.title).slice(0,80)};
+}
+function startRun(id){ const s=sets.get(id); if(!s) return; S.run={id,answers:s.items.map(()=>""),res:null}; render(); $("#main").scrollTop=0; }
+function readAnswers(){
+  if(!S.run) return; const s=sets.get(S.run.id); if(!s) return;
+  s.items.forEach((it,i)=>{ if(it.choices){ const c=document.querySelector(`input[name="q${i}"]:checked`); S.run.answers[i]=c?c.value:""; } else { const el=$("#ans-"+i); if(el) S.run.answers[i]=el.value; } });
+}
+async function checkRun(){
+  readAnswers(); const run=S.run, s=sets.get(run.id); if(!s) return;
+  const res=s.items.map((it,i)=>{ const a=run.answers[i], good=[it.a,...(it.alt||[])];
+    if(!a.trim()) return {ok:false,why:"No answer."};
+    if(good.some(g=>normKeep(g)===normKeep(a))) return {ok:true,why:""};
+    if(good.some(g=>norm(g)===norm(a))) return {ok:true,why:"Right. Watch the accent marks: "+it.a};
+    return null; });
+  const open=res.map((r,i)=>r?null:{i,q:s.items[i].q,expected:s.items[i].a,answer:run.answers[i]}).filter(Boolean);
+  await busy("Checking your answers",async()=>{
+    if(open.length){
+      try{
+        const j=await ask(`You are checking a Spanish exercise done by an A2 to B1 learner. Exercise instructions: ${s.instructions}
+For each item decide whether the learner's answer is acceptable: correct grammar and meaning for the prompt, even if it differs from the expected answer. Ignore capitalization and final punctuation. Missing accent marks alone do not make it wrong, but mention them.
+Return ONLY a JSON array: [{"i": the item index given, "ok": true or false, "why": one short English sentence naming the rule or the slip}]
+Items: ${JSON.stringify(open)}`);
+        (Array.isArray(j)?j:[]).forEach(x=>{ if(open.some(o=>o.i===x.i)) res[x.i]={ok:!!x.ok,why:String(x.why||"")}; });
+      }catch(e){ console.error(e); }
+    }
+    for(let i=0;i<res.length;i++) if(!res[i]) res[i]={ok:false,why:""};
+    run.res=res; const ok=res.filter(r=>r.ok).length;
+    saveSet(run.id,{...s,last:{ok,total:res.length,at:Date.now()},tries:(s.tries||0)+1});
+    logDay({exTotal:res.length,exOk:ok},{n:s.step,ok,total:res.length});
+  });
+  $("#main").scrollTop=0;
+}
+
+/* ---------- views ---------- */
+const ACCENTS = () => `<div class="accents" aria-label="Insert a Spanish character">${[..."áéíóúñü¿¡"].map(c=>`<button type="button" data-ch="${c}" tabindex="-1" aria-label="Insert ${c}">${c}</button>`).join("")}</div>`;
+const status = () => (U.busy?`<div class="busy" role="status">${esc(U.busy)}…</div>`:"")+(U.err?`<div class="note err" role="alert">${esc(U.err)}</div>`:"")+(U.note?`<div class="note">${esc(U.note)}</div>`:"");
+const stepSelect = (id,val) => `<select id="${id}">${STEPS.map((s,i)=>`<option value="${i+1}"${i+1===val?" selected":""}>${i+1}. ${esc(s)}</option>`).join("")}</select>`;
+
+function viewToday(){
+  const due=dueItems().length, all=[...cards.values()], known=all.filter(c=>c.ivl>=21).length;
+  let streak=0; { let t=Date.now(); const act=k=>{ const d=days.get(k); return d && ((d.cards||0)+(d.exTotal||0)+(d.chatTurns||0))>0; };
+    if(!act(dayKey(t))) t-=864e5; while(act(dayKey(t))){ streak++; t-=864e5; } }
+  const win=[]; for(let i=13;i>=0;i--){ const k=dayKey(Date.now()-i*864e5), d=days.get(k)||{}; win.push({k,n:(d.cards||0)+(d.exTotal||0)+(d.chatTurns||0)}); }
+  const max=Math.max(1,...win.map(w=>w.n));
+  const by={}; let exOk=0, exTot=0;
+  for(const d of days.values()){ exOk+=d.exOk||0; exTot+=d.exTotal||0; for(const n in (d.ch||{})){ const c=by[n]||(by[n]=[0,0]); c[0]+=d.ch[n][0]; c[1]+=d.ch[n][1]; } }
+  const rows=Object.keys(by).map(Number).sort((a,b)=>a-b);
+  const empty = !all.length && !days.size;
+  return `<section class="hero"><h1><span>¿</span>Qué practicamos hoy<span>?</span></h1>
+  <p>${empty?"Your study space for the lessons with your tutor. Pick your current step, then speak, review words or practice.":"Keep the gap between lessons short: a few minutes here every day does more than one long session."}</p></section>
+  ${store==="none"?`<div class="note err">Progress can't be saved in this view. Open the page on claude.ai while signed in to keep your cards and results.</div>`:""}
+  <div class="card stack"><label for="step">My main step right now${stepSelect("step",profile.step)}</label>
+    <div class="row">${[0,1].map(i=>`<label class="grow" for="also-${i}">Also working on<select id="also-${i}"><option value="0">None</option>${STEPS.map((x,n)=>`<option value="${n+1}"${(profile.also||[])[i]===n+1?" selected":""}>${n+1}. ${esc(x)}</option>`).join("")}</select></label>`).join("")}</div></div>
+  <div class="next">
+    <a class="tile ${due?"":"primary"}" href="#speak"><strong>Hablar</strong><span>Talk with Lucía about ${esc(SCENES[S.chat.scene][0].toLowerCase())}</span></a>
+    <a class="tile ${due?"primary":""}" href="#cards"><strong>${due?due+" pregunta"+(due===1?"":"s"):"Tarjetas"}</strong><span>${due?"due for review now: meanings and conjugations":all.length?"Nothing due. Add or generate more words":"Start your deck"}</span></a>
+    <a class="tile" href="#practice"><strong>Ejercicios</strong><span>Practice step ${[profile.step,...also()].join(", ")} with the exercises from your book</span></a>
+  </div>
+  <h2>Progress</h2>
+  <div class="stats">
+    <div class="stat"><b>${streak}</b><span>day streak</span></div>
+    <div class="stat"><b>${known}<span class="muted" style="font-size:16px"> / ${all.length}</span></b><span>words known well</span></div>
+    <div class="stat"><b>${exTot?Math.round(100*exOk/exTot)+"%":"–"}</b><span>exercise accuracy</span></div>
+  </div>
+  <div class="card stack"><strong>Last 14 days</strong>
+    <div class="days" role="img" aria-label="Items practiced per day over the last 14 days">${win.map((w,i)=>`<div class="${w.n?"on":""}${i===13?" today":""}" style="height:${Math.max(2,Math.round(100*w.n/max))}%" title="${w.k}: ${w.n}"></div>`).join("")}</div>
+    <div class="axis"><span>${win[0].k.slice(5)}</span><span>${win.reduce((a,w)=>a+w.n,0)} answers, cards and turns</span><span>today</span></div>
+  </div>
+  <div class="card stack"><strong>Accuracy by step</strong>
+    ${rows.length?rows.map(n=>{ const [o,t]=by[n], p=Math.round(100*o/t); return `<div class="acc"><span>${n}. ${esc(STEPS[n-1])}</span><span class="track"><i class="${p<70?"low":""}" style="width:${p}%"></i></span><b>${p}%</b></div>`; }).join("")
+      :`<p class="muted small">Finish an exercise and each step you practice shows here, weakest in red.</p>`}
+  </div>`;
+}
+
+function viewSpeak(){
+  const msgs=S.chat.msgs, voice=V.kind();
+  return `<div class="row"><h2 class="grow">Hablar con Lucía</h2>
+    <button class="btn ghost" data-act="toggle-speak" aria-pressed="${U.autoSpeak}">${U.autoSpeak?"Voice replies: on":"Voice replies: off"}</button></div>
+  <div class="chips" role="group" aria-label="Scenario">${Object.keys(SCENES).map(k=>`<button class="chip" data-act="scene" data-k="${k}" aria-pressed="${S.chat.scene===k}">${esc(SCENES[k][0])}</button>`).join("")}</div>
+  ${!msgs.length?`<div class="card stack"><p>Lucía speaks only Spanish at your level, asks follow-up questions, and notes your biggest slip after each turn. ${voice?"Tap the microphone, speak, and tap again to send.":"Type your answers. On a phone you can also use the microphone key on the keyboard."}</p>
+    <div class="row"><button class="btn saf" data-act="chat-start"${U.busy?" disabled":""}>Empezar</button><span class="muted small">Focus: step ${[profile.step,...also()].join(", ")}</span></div></div>`:""}
+  <div class="chat" aria-live="polite">${msgs.map((m,i)=> m.who==="me"
+    ? `<div class="msg me"><div class="es">${esc(m.es)}</div></div>${m.fix?`<div class="fix">${esc(m.fix)}</div>`:""}`
+    : `<div class="msg tu"><div class="es" lang="es">${esc(m.es)}</div>${m.show?`<div class="muted small">${esc(m.en)}</div>`:""}
+       <div class="tools"><button class="btn ghost" data-act="replay" data-i="${i}">Listen</button><button class="btn ghost" data-act="replay-slow" data-i="${i}">Slower</button><button class="btn ghost" data-act="show-en" data-i="${i}">${m.show?"Hide English":"English"}</button>
+       ${(m.words||[]).map((w,j)=>`<button class="btn ghost" data-act="keep-word" data-i="${i}" data-j="${j}"${w.kept?" disabled":""}>${w.kept?"Added: ":"+ "}${esc(w.es)}</button>`).join("")}</div></div>`).join("")}</div>
+  ${status()}
+  ${msgs.length?`<div class="composer">${micBtn("chat-mic","Speak your answer")}
+    <input type="text" id="chat-input" lang="es" autocomplete="off" spellcheck="false" placeholder="Escribe o habla…" aria-label="Your message">
+    <button class="btn pri" data-act="chat-send"${U.busy?" disabled":""}>Enviar</button></div>
+    <div class="row">${ACCENTS()}<button class="btn ghost" data-act="chat-new">New conversation</button></div>`:""}`;
+}
+
+function conjTable(c,q){
+  return `<table class="conj" lang="es"><caption class="muted small">${TENSES[q.tense]}</caption>${PERSONS.map((p,i)=>`<tr class="${i===q.person?"hit":""}"><td>${p}</td><td>${esc(c.conj[q.tense][i])}</td></tr>`).join("")}</table>`;
+}
+function viewCards(){
+  if(U.cards==="review" && R && R.q){
+    const c=cards.get(R.queue[R.i].id); if(!c){ R=null; U.cards="home"; return viewCards(); }
+    const q=R.q, ans=qAnswer(c,q), done=R.heard!==null;
+    const ask = q.type==="es-en" ? ["What does it mean in English?",c.es,"es",""] : q.type==="en-es" ? ["How do you say it in Spanish?",c.en,"en",""]
+      : [TENSES[q.tense]+" · "+PERSONS[q.person],c.es,"es",c.en];
+    const head=`<div class="row"><h2 class="grow">${R.voice?"Voice review":"Review"}</h2>${c.irr?`<span class="pill bad">irregular</span>`:""}<span class="pill">${R.i+1} of ${R.queue.length}</span><button class="btn ghost" data-act="review-stop">Stop</button></div>`;
+    const front=`<div class="muted small">${esc(ask[0])}</div><div class="front" lang="${ask[2]}">${esc(ask[1])}</div>${ask[3]?`<div class="muted small">${esc(ask[3])}</div>`:""}`;
+    const back=`<div class="back" lang="${q.type==="es-en"?"en":"es"}">${esc(ans)}</div>${q.type==="conj"?conjTable(c,q):c.ex?`<div class="ex" lang="es">${esc(c.ex)}</div>`:""}`;
+    const verdict=`<div><span class="pill ${R.match?"good":"bad"}">${R.match?"Correcto":"Not quite"}</span> <span class="muted small">${R.voice?"I heard":"You wrote"}: ${esc(R.heard||"nothing")}</span></div>${R.note?`<div class="muted small">${esc(R.note)}</div>`:""}`;
+    if(R.voice){
+      return head+`<div class="flash" style="cursor:default">${front}
+        ${done?back+verdict:`<div class="muted" id="heard">${V.kind()?"Tap the microphone and answer in "+(q.type==="es-en"?"English":"Spanish"):"Voice input isn't available here"}</div>`}</div>
+        ${status()}
+        ${done?`<div class="row" style="justify-content:center"><button class="btn saf" data-act="card-next">Next</button>${R.match?"":`<button class="btn" data-act="card-override">I said it right</button>`}<button class="btn ghost" data-act="card-say">Listen</button></div>`
+        :`<div class="row" style="justify-content:center">${micBtn("card-mic","Answer by voice")}<button class="btn" data-act="card-hear">Hear it again</button><button class="btn" data-act="card-skip">I don't know</button></div>`}`;
+    }
+    if(q.type==="conj"){
+      return head+`<div class="flash" style="cursor:default">${front}${done?back+verdict:""}</div>
+        ${done?`<div class="row" style="justify-content:center"><button class="btn saf" data-act="card-next">Next</button><button class="btn ghost" data-act="card-say">Listen</button></div>`
+        :`<div class="row"><input class="grow" type="text" id="conj-in" lang="es" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="The conjugated form" placeholder="${esc(PERSONS[q.person])} …"><button class="btn pri" data-act="conj-check">Check</button></div>
+          <div class="row">${ACCENTS()}<button class="btn ghost" data-act="card-skip">I don't know</button></div>`}`;
+    }
+    return head+`<button class="flash" data-act="flip" aria-label="Show the answer">${front}
+      ${R.flipped?back:`<div class="muted small">Answer in your head, then tap to check</div>`}</button>
+      ${R.flipped?`<div class="grades"><button class="btn danger" data-act="grade" data-g="0">Again<small>soon</small></button><button class="btn" data-act="grade" data-g="1">Hard<small>sooner</small></button><button class="btn pri" data-act="grade" data-g="2">Good<small>on track</small></button><button class="btn" data-act="grade" data-g="3">Easy<small>later</small></button></div>`:""}
+      <div class="row" style="justify-content:center"><button class="btn ghost" data-act="card-say">Listen</button></div>`;
+  }
+  if(U.cards==="done" && R){
+    return `<div class="card stack"><h2>¡Hecho!</h2><p>You answered ${R.done} question${R.done===1?"":"s"} and got ${R.ok} right.</p>
+      <div class="row"><button class="btn pri" data-act="review-stop">Back to my deck</button></div></div>`;
+  }
+  const due=dueItems().length, all=[...cards.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0));
+  const verbs=all.filter(([,c])=>hasConj(c)), irr=verbs.filter(([,c])=>c.irr), boost=irr.filter(([,c])=>boosted(c)).length, todo=unchecked().length;
+  const f=norm(U.filter), shown=f?all.filter(([,c])=>norm(c.es).includes(f)||norm(c.en).includes(f)):all;
+  return `<div class="row"><h2 class="grow">Tarjetas</h2><span class="pill">${all.length} card${all.length===1?"":"s"}</span><span class="pill">${verbs.length} verb${verbs.length===1?"":"s"}</span></div>
+  <div class="card stack"><p><strong>${due}</strong> question${due===1?"":"s"} due now${all.length?"":". Your deck is empty: make cards for your steps, add your own, or start with a ready-made set."}</p>
+    <p class="muted small">Each word is asked Spanish to English and English to Spanish. Verbs are also asked in the presente, pretérito and imperfecto, one person at a time.${irr.length?` ${boost} of your ${irr.length} irregular verb${irr.length===1?"":"s"} ${boost===1?"is":"are"} coming up about 20% more often until you know ${boost===1?"it":"them"} well.`:""}</p>
+    <div class="row"><button class="btn saf" data-act="review"${due?"":" disabled"}>Review ${due||""}</button>
+      ${V.kind()?`<button class="btn" data-act="review-voice"${due?"":" disabled"}>Review by voice</button>`:""}
+      ${!due&&all.length?`<button class="btn ghost" data-act="review-any">Practice anyway</button>`:""}
+      ${!all.length&&ready.cards?`<button class="btn" data-act="starter">Add 30 starter cards</button>`:""}</div>
+    ${todo?`<div class="row">${U.enriching?`<span class="busy">Working out which cards are verbs and how they conjugate…</span>`:`<span class="muted small grow">${todo} card${todo===1?" hasn't":"s haven't"} been checked for verb forms yet.</span><button class="btn" data-act="enrich">Add conjugations</button>`}</div>`:""}
+    ${V.kind()?"":`<p class="muted small">Voice review needs speech input, which this view doesn't offer. It works in Chrome on a phone or computer.</p>`}</div>
+  ${status()}
+  ${U.gen?`<div class="card stack"><strong>Choose the cards to keep</strong><div class="list">${U.gen.map((g,i)=>`<label class="li" style="flex-direction:row"><input type="checkbox" id="gen-${i}" checked><span class="grow"><b lang="es">${esc(g.es)}</b> · ${esc(g.en)} ${g.extra.v?`<span class="pill ${g.extra.irr?"bad":""}">${g.extra.irr?"irregular verb":"verb"}</span>`:""}<br><span class="muted small" lang="es">${esc(g.ex)}</span></span></label>`).join("")}</div>
+    <div class="row"><button class="btn pri" data-act="gen-keep">Add to my deck</button><button class="btn ghost" data-act="gen-drop">Discard</button></div></div>`:
+  `<div class="card stack"><strong>Make cards with Claude</strong>
+    <label for="gen-src">Words from your lesson, a topic, or leave empty for your current steps (${[profile.step,...also()].join(", ")})<textarea id="gen-src" lang="es" placeholder="e.g. la huelga, lograr, words about the kitchen…"></textarea></label>
+    <div class="row"><button class="btn pri" data-act="gen-cards" data-kind="mix"${U.busy?" disabled":""}>Make 10 cards</button><button class="btn" data-act="gen-cards" data-kind="verbs"${U.busy?" disabled":""}>Make 10 verb cards</button></div></div>`}
+  <div class="card stack"><strong>Add one card</strong>
+    <div class="row"><label class="grow" for="new-es">Spanish<input type="text" id="new-es" lang="es" autocomplete="off" spellcheck="false"></label><label class="grow" for="new-en">English<input type="text" id="new-en" autocomplete="off"></label></div>
+    <label for="new-ex">Example sentence (optional)<input type="text" id="new-ex" lang="es" autocomplete="off" spellcheck="false"></label>
+    <div class="row">${ACCENTS()}<button class="btn pri" data-act="add-card">Add card</button></div></div>
+  <details class="card"><summary>Verb endings for the three tenses</summary><div class="scroll"><table class="ends" lang="es">
+    <tr><th></th><th>-ar</th><th>-er</th><th>-ir</th></tr>
+    <tr><th>Presente</th><td>-o, -as, -a, -amos, -an</td><td>-o, -es, -e, -emos, -en</td><td>-o, -es, -e, -imos, -en</td></tr>
+    <tr><th>Pretérito</th><td>-é, -aste, -ó, -amos, -aron</td><td colspan="2">-í, -iste, -ió, -imos, -ieron</td></tr>
+    <tr><th>Pretérito, irregular stems</th><td colspan="3">-e, -iste, -o, -imos, -ieron (tuve, tuviste, tuvo…)</td></tr>
+    <tr><th>Imperfecto</th><td>-aba, -abas, -aba, -ábamos, -aban</td><td colspan="2">-ía, -ías, -ía, -íamos, -ían</td></tr>
+  </table></div><p class="muted small" style="margin-top:8px">Order: yo, tú, él / ella / Ud., nosotros, ellos / Uds. Present stem changes (e to ie, o to ue, e to i) skip the nosotros form.</p></details>
+  ${all.length?`<div class="card stack"><label for="filter">Find a card<input type="text" id="filter" value="${esc(U.filter)}" autocomplete="off"></label>
+    <div class="list" id="card-list">${cardRows(shown)}</div></div>`:""}`;
+}
+function cardRows(shown){
+  return shown.slice(0,200).map(([id,c])=>`<div class="li"><span class="grow"><b lang="es">${esc(c.es)}</b> · ${esc(c.en)}</span>
+    ${hasConj(c)?`<span class="pill ${c.irr?"bad":""}">${c.irr?"irregular":"verb"}</span>`:""}<span class="pill ${c.ivl>=21?"good":""}">${!c.reps?"new":c.ivl>=21?"known":"learning"}</span>
+    <button class="btn ghost danger" data-act="del-card" data-id="${esc(id)}">${U.armed==="c"+id?"Sure?":"Delete"}</button></div>`).join("") || `<p class="muted small">No cards match.</p>`;
+}
+
+function viewPractice(){
+  loadBook();
+  if(S.run && sets.get(S.run.id)){
+    const s=sets.get(S.run.id), run=S.run, res=run.res, ok=res?res.filter(r=>r.ok).length:0;
+    return `<div class="row"><h2 class="grow">${esc(s.title)}</h2><button class="btn ghost" data-act="run-close">Close</button></div>
+    <p class="muted">${esc(s.instructions)} <span class="pill">Step ${s.step}</span></p>
+    ${res?`<div class="card row"><strong class="grow" style="font-family:var(--display);font-weight:400;font-size:26px">${ok} / ${res.length}</strong>
+      <button class="btn" data-act="run-retry">Try again</button><button class="btn pri" data-act="similar" data-id="${esc(run.id)}"${U.busy?" disabled":""}>Make a similar one</button></div>`:""}
+    ${status()}
+    <div class="card">${s.items.map((it,i)=>{ const r=res&&res[i]; return `<div class="item ${r?(r.ok?"ok":"no"):""}">
+      <div class="q" lang="es"><b>${i+1}.</b>${esc(it.q)}</div>
+      ${it.choices?`<div class="opts">${it.choices.map((c,j)=>`<label><input type="radio" name="q${i}" id="ans-${i}-${j}" value="${esc(c)}"${run.answers[i]===c?" checked":""}${res?" disabled":""}><span lang="es">${esc(c)}</span></label>`).join("")}</div>`
+        :`<input type="text" id="ans-${i}" lang="es" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Answer ${i+1}" value="${esc(run.answers[i])}"${res?" readonly":""}>`}
+      ${r?`<div class="fb"><span class="pill ${r.ok?"good":"bad"}">${r.ok?"Correcto":"Incorrecto"}</span> ${r.ok?"":`<b lang="es">${esc(it.a)}</b> `}<span class="muted">${esc(r.why)}</span></div>`:""}</div>`; }).join("")}</div>
+    ${res?"":`<div class="row">${ACCENTS()}<span class="grow"></span><button class="btn saf" data-act="run-check"${U.busy?" disabled":""}>Check answers</button></div>`}`;
+  }
+  const list=[...sets.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0));
+  const tag={book:"From my book",similar:"Similar",new:"Generated"};
+  return `<h2>Ejercicios</h2>
+  ${status()}
+  <div class="card stack"><strong>Exercises from my textbook</strong>
+    <label for="book-ch">Step${stepSelect("book-ch",U.bookCh||profile.step)}</label>
+    ${Array.isArray(BOOK)?`<div class="list">${BOOK.filter(x=>x.ch===(U.bookCh||profile.step)).map(x=>{ const done=sets.get("book-"+x.id);
+      return `<div class="li"><span class="grow"><b>Exercise ${esc(x.id)}</b>${done&&done.last?` <span class="pill ${done.last.ok===done.last.total?"good":""}">${done.last.ok}/${done.last.total}</span>`:""}<br><span class="muted small">${esc(x.text.slice(0,90))}…</span></span>
+      <button class="btn pri" data-act="book-run" data-id="${esc(x.id)}"${U.busy?" disabled":""}>${done?(done.last?"Redo":"Start"):"Start"}</button></div>`; }).join("")||`<p class="muted small">This step has no numbered exercises.</p>`}</div>`
+    :BOOK==="fail"?`<p class="muted small">The textbook exercises couldn't be loaded. ${window.PASO?"Check the data repository and token in Settings; exercises.json must be in that repository.":"Reload the page to try again."}</p>`:`<div class="busy">Loading the book's exercises…</div>`}</div>
+  <div class="card stack"><strong>Add another page or worksheet</strong>
+    <p class="muted small">For worksheets from your tutor or anything not listed above: upload a photo, a screenshot or the PDF, or paste the text. Claude copies it into an interactive exercise and works out the answers.</p>
+    <label for="imp-files">Photos, screenshots or a PDF<input type="file" id="imp-files" accept="image/*,application/pdf,.pdf" multiple></label>
+    <label for="imp-pages">For a PDF: which pages, up to 6, counted as the PDF viewer numbers them (empty = the first 4)<input type="text" id="imp-pages" inputmode="numeric" autocomplete="off" placeholder="e.g. 181-182"></label>
+    <label for="imp-text">Or paste the exercise text<textarea id="imp-text" lang="es"></textarea></label>
+    <div class="row"><button class="btn pri" data-act="import"${U.busy?" disabled":""}>Create exercise</button></div></div>
+  <div class="card stack"><strong>New practice written for you</strong>
+    <label for="gen-step">Step${stepSelect("gen-step",profile.step)}</label>
+    <div class="row"><label class="grow" for="gen-type">Type<select id="gen-type">${Object.keys(TYPES).map(k=>`<option value="${k}">${esc(TYPES[k][0])}</option>`).join("")}</select></label>
+      <label for="gen-n">Items<select id="gen-n"><option>6</option><option selected>10</option><option>15</option></select></label></div>
+    <div class="row"><button class="btn pri" data-act="gen-set"${U.busy?" disabled":""}>Write exercise</button></div></div>
+  <div class="card stack"><strong>My exercises</strong>
+    ${list.length?`<div class="list">${list.map(([id,s])=>`<div class="li"><span class="grow"><b>${esc(s.title)}</b><br><span class="muted small">${tag[s.src]||"Exercise"} · step ${s.step} · ${s.items.length} items${s.last?` · last ${s.last.ok}/${s.last.total}`:""}</span></span>
+      <button class="btn pri" data-act="run" data-id="${esc(id)}">Start</button><button class="btn" data-act="similar" data-id="${esc(id)}"${U.busy?" disabled":""}>Similar</button>
+      <button class="btn ghost danger" data-act="del-set" data-id="${esc(id)}">${U.armed==="s"+id?"Sure?":"Delete"}</button></div>`).join("")}</div>`
+    :`<p class="muted small">Exercises you add or generate stay here with your last score, so you can repeat them before a lesson.</p>`}</div>`;
+}
+
+function render(){
+  const t=tab(); document.querySelectorAll("#nav a").forEach(a=>{ if(a.dataset.tab===t) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
+  const keep=$("#chat-input") ? $("#chat-input").value : "";
+  $("#main").innerHTML=`<div class="wrap">${t==="speak"?viewSpeak():t==="cards"?viewCards():t==="practice"?viewPractice():viewToday()}</div>`;
+  if(keep && $("#chat-input")) $("#chat-input").value=keep;
+  setSync();
+}
+
+/* ---------- actions ---------- */
+const ACT = {
+  "toggle-speak"(){ U.autoSpeak=!U.autoSpeak; if(!U.autoSpeak) hush(); render(); },
+  scene(b){ S.chat.scene=b.dataset.k; S.chat.msgs=[]; U.note=""; hush(); render(); },
+  "chat-start"(){ tutorTurn(); },
+  "chat-new"(){ S.chat.msgs=[]; hush(); render(); },
+  "chat-send"(){ const i=$("#chat-input"), v=i.value; i.value=""; sendChat(v); },
+  "chat-mic"(){ if(V.live){ V.stop(); return; } U.note="";
+    V.start("es",t=>{ const i=$("#chat-input"); if(i) i.value=t; }, t=>{ const i=$("#chat-input"); if(t){ if(i) i.value=""; sendChat(t); } else if(U.note) render(); }); },
+  replay(b){ say(S.chat.msgs[b.dataset.i].es,"es"); },
+  "replay-slow"(b){ say(S.chat.msgs[b.dataset.i].es,"es",.75); },
+  "show-en"(b){ const m=S.chat.msgs[b.dataset.i]; m.show=!m.show; render(); },
+  "keep-word"(b){ const w=S.chat.msgs[b.dataset.i].words[b.dataset.j]; newCard(w.es,w.en,S.chat.msgs[b.dataset.i].es,profile.step); w.kept=true; render(); enrich(); },
+
+  review(){ startReview(false); }, "review-voice"(){ startReview(true); }, "review-any"(){ startReview(false,true); },
+  "review-stop"(){ if(V.live) V.stop(); hush(); R=null; U.cards="home"; render(); },
+  flip(){ R.flipped=!R.flipped; render(); if(R.flipped && R.q.type==="en-es"){ const c=cards.get(R.queue[R.i].id); c && say(c.es,"es"); } },
+  grade(b){ gradeCard(+b.dataset.g); },
+  "card-say"(){ const c=cards.get(R.queue[R.i].id); if(c) say(R.q.type==="conj" && R.heard!==null ? qAnswer(c,R.q) : c.es,"es"); },
+  "card-hear"(){ promptCard(); },
+  "card-skip"(){ R.heard=""; R.match=false; R.note=""; render(); const c=cards.get(R.queue[R.i].id); if(c && R.q.type!=="es-en") say(qAnswer(c,R.q),"es"); },
+  "card-mic"(){ if(V.live){ V.stop(); return; } U.note="";
+    V.start(R.q.type==="es-en"?"en":"es",t=>{ const h=$("#heard"); if(h) h.textContent=t||"Listening…"; }, t=>{ if(!R) return; if(!t){ render(); return; }
+      judge(t); render(); const c=cards.get(R.queue[R.i].id); if(R.q.type!=="es-en") say(qAnswer(c,R.q),"es"); }); },
+  "conj-check"(){ const v=$("#conj-in").value; if(!v.trim()) return; judge(v); render(); },
+  "card-next"(){ gradeCard(R.match?2:0); },
+  "card-override"(){ R.match=true; gradeCard(2); },
+  enrich(){ enrich(); },
+  starter(){ STARTER.forEach(([es,en,ex])=>newCard(es,en,ex,0)); render(); enrich(); },
+  "add-card"(){ const ok=newCard($("#new-es").value,$("#new-en").value,$("#new-ex").value,profile.step);
+    U.err=ok?"":"Fill in both Spanish and English. A word already in your deck isn't added twice."; render(); if(ok) enrich(); },
+  "del-card"(b){ const id=b.dataset.id; if(U.armed!=="c"+id){ U.armed="c"+id; b.textContent="Sure?"; return; } U.armed=""; cards.delete(id); root && root.collection("cards").doc(id).delete().catch(()=>{}); render(); },
+  "gen-cards"(b){ const src=$("#gen-src").value.trim(), verbsOnly=b.dataset.kind==="verbs";
+    busy("Writing cards",async()=>{ const have=[...cards.values()].slice(0,250).map(c=>c.es);
+      const r=await ask(`Make 10 Spanish vocabulary flashcards for an adult English speaker at A2 to B1. In their course, ${focusText()}.
+${src?"The learner asked for cards from this (a word list or a topic): "+src.slice(0,1500)+"\nIf they listed specific words, make a card for each of those (up to 20) instead of inventing others.":"Choose useful, common words and phrases that go naturally with those steps."}
+${verbsOnly?"Every card must be a verb (infinitive). Make about half of them verbs that are irregular or stem-changing in the present, preterite or imperfect.":"Unless the learner listed specific words, include at least 4 verbs."}
+Do not include any of these, which are already in the deck: ${JSON.stringify(have)}
+For each card also say whether it is a verb. ${CONJ_SHAPE}
+Return ONLY a JSON array: [{"es": the Spanish word or short phrase (nouns with their article, verbs as infinitives), "en": the English meaning, "ex": one short, natural Spanish example sentence, "verb": true or false, "irregular": true or false, "pres": [5 forms], "pret": [5 forms], "imp": [5 forms]}] (leave out the three tense arrays when "verb" is false)`);
+      U.gen=(Array.isArray(r)?r:[]).filter(x=>x&&x.es&&x.en).slice(0,20).map(x=>({es:String(x.es),en:String(x.en),ex:String(x.ex||""),extra:verbFields(x)}));
+      if(!U.gen.length){ U.gen=null; throw {code:"bad_json"}; } }); },
+  "gen-keep"(){ U.gen.forEach((g,i)=>{ if($("#gen-"+i).checked) newCard(g.es,g.en,g.ex,profile.step,g.extra); }); U.gen=null; render(); },
+  "gen-drop"(){ U.gen=null; render(); },
+
+  import(){ const files=[...$("#imp-files").files], text=$("#imp-text").value, pages=$("#imp-pages").value;
+    if(!files.length && !text.trim()){ U.err="Choose a photo or PDF of the exercise, or paste its text first."; render(); return; }
+    busy("Reading your exercise",async()=>{ const s=await importSet(files,text,pages); const id=newSetId(); saveSet(id,s); startRun(id); }); },
+  "gen-set"(){ const step=+$("#gen-step").value, type=$("#gen-type").value, n=+$("#gen-n").value;
+    busy("Writing your exercise",async()=>{ const s=await genSet(step,type,n); const id=newSetId(); saveSet(id,s); startRun(id); }); },
+  similar(b){ const base=sets.get(b.dataset.id); if(!base) return; readAnswers();
+    busy("Writing a similar exercise",async()=>{ const s=await similarSet(base); const id=newSetId(); saveSet(id,s); startRun(id); }); },
+  run(b){ startRun(b.dataset.id); },
+  "book-run"(b){ const id="book-"+b.dataset.id; if(sets.get(id)){ startRun(id); return; }
+    const ex=Array.isArray(BOOK) && BOOK.find(x=>x.id===b.dataset.id); if(!ex) return;
+    busy("Setting up exercise "+ex.id,async()=>{ saveSet(id,await bookSet(ex)); startRun(id); }); },
+  "run-close"(){ S.run=null; U.err=""; render(); },
+  "run-retry"(){ startRun(S.run.id); },
+  "run-check"(){ checkRun(); },
+  "del-set"(b){ const id=b.dataset.id; if(U.armed!=="s"+id){ U.armed="s"+id; b.textContent="Sure?"; return; } U.armed=""; sets.delete(id); root && root.collection("sets").doc(id).delete().catch(()=>{}); render(); }
+};
+const newSetId = () => root ? root.collection("sets").doc().id : "local"+Date.now();
+
+document.addEventListener("click",e=>{
+  const ch=e.target.closest("[data-ch]");
+  if(ch){ const f=lastField && document.contains(lastField) ? lastField : null; if(f){ const s=f.selectionStart ?? f.value.length, en=f.selectionEnd ?? s; f.value=f.value.slice(0,s)+ch.dataset.ch+f.value.slice(en); f.focus(); f.setSelectionRange(s+1,s+1); } return; }
+  const b=e.target.closest("[data-act]"); if(!b || b.disabled) return;
+  const fn=ACT[b.dataset.act]; if(fn) fn(b);
+});
+document.addEventListener("pointerdown",e=>{ if(e.target.closest("[data-ch]")) e.preventDefault(); });
+document.addEventListener("focusin",e=>{ if(e.target.matches("input[type=text],textarea")) lastField=e.target; });
+document.addEventListener("keydown",e=>{ if(e.key==="Enter" && e.target.id==="chat-input"){ e.preventDefault(); ACT["chat-send"](); }
+  if(e.key==="Enter" && e.target.id==="conj-in"){ e.preventDefault(); ACT["conj-check"](); } });
+document.addEventListener("change",e=>{
+  if(e.target.id==="book-ch"){ U.bookCh=+e.target.value; render(); }
+  if(e.target.id==="step" || /^also-/.test(e.target.id)){ profile={...profile,step:+$("#step").value,also:[+$("#also-0").value,+$("#also-1").value].filter(Boolean)}; if(root) root.set(profile).catch(()=>{}); render(); }
+});
+document.addEventListener("input",e=>{
+  if(e.target.id==="filter"){ U.filter=e.target.value; const f=norm(U.filter), all=[...cards.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0));
+    $("#card-list").innerHTML=cardRows(f?all.filter(([,c])=>norm(c.es).includes(f)||norm(c.en).includes(f)):all); }
+  else if(S.run && /^ans-/.test(e.target.id)) readAnswers();
+});
+addEventListener("hashchange",()=>{ if(V.live) V.stop(); U.err=""; U.note=""; U.armed=""; if(tab()!=="cards"&&R){ R=null; U.cards="home"; } render(); $("#main").scrollTop=0; });
+
+/* ---------- start ---------- */
+function start(saved){
+  if(saved && saved.chat && Array.isArray(saved.chat.msgs)) S.chat=saved.chat;
+  if(saved && saved.run) S.run=saved.run;
+  if(!SCENES[S.chat.scene]) S.chat.scene="libre";
+  render();
+  const c=window.claude;
+  c && c.hot && c.hot.snapshot && c.hot.snapshot(()=>{ readAnswers(); return {chat:S.chat,run:S.run}; });
+  if(!c || !c.use){ store="none"; setSync(); return; }
+  c.use("sample").then(x=>{ sample=x; });
+  c.use("tts").then(x=>{ tts=x; });
+  c.use("dictation").then(x=>{ if(x){ dict=x; wireDictation(); soft(); } });
+  Promise.all([c.use("db"),c.use("user")]).then(async([d,u])=>{
+    uid = u ? await u.id() : null;
+    if(!d || !uid){ store="none"; soft(); return; }
+    try{ connect(d); }catch(e){ console.error(e); store="none"; soft(); }
+  });
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
