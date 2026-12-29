@@ -107,6 +107,20 @@ async function book(){
   const r=await fetch("exercises.json"); if(!r.ok) throw 0; return r.json();
 }
 
+/* ---------- files (pages of handwritten notes) are stored in the private repository under notes/ ---------- */
+const urls={};
+const files={
+  can:()=>hasRepo(),
+  async save(blob,name){ const path="notes/"+name;
+    const body=JSON.stringify({message:"Add note page",content:await toB64(blob)}); let r;
+    for(let i=0;i<4;i++){ r=await gh(path,{method:"PUT",headers:{"Content-Type":"application/json"},body}); if(r.status!==409) break; await new Promise(w=>setTimeout(w,1200)); }   // 409: another save landed first
+    if(!r.ok) throw fail(r.status===401||r.status===403||r.status===404?"GitHub refused the upload. Check the repository and token in Settings.":"The page couldn't be uploaded to GitHub. Try again.");
+    urls[path]=URL.createObjectURL(blob); return path; },
+  async url(path){ if(urls[path]) return urls[path]; const r=await gh(path,{headers:RAW}); if(!r.ok) throw 0; return urls[path]=URL.createObjectURL(await r.blob()); },
+  async drop(path){ const m=await gh(path); if(!m.ok) return; const sha=(await m.json()).sha;
+    await gh(path,{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"Remove note page",sha})}); }
+};
+
 /* ---------- settings ---------- */
 function openSettings(){
   let d=document.getElementById("paso-settings");
@@ -138,6 +152,6 @@ addEventListener("DOMContentLoaded",()=>{
 
 const caps={ db:{doc,collection}, user:{id:async()=>"me"}, sample };
 window.claude={ use:async name=>caps[name]||null };
-window.PASO={ book, label:()=>syncState==="ok"?"Synced to your GitHub":syncState==="local"?"Saved on this device only":syncState==="auth"?"GitHub refused the token or repository":syncState==="fail"?"Sync failed; saved on this device":"Syncing" };
+window.PASO={ book, files, label:()=>syncState==="ok"?"Synced to your GitHub":syncState==="local"?"Saved on this device only":syncState==="auth"?"GitHub refused the token or repository":syncState==="fail"?"Sync failed; saved on this device":"Syncing" };
 if(hasRepo()) sync();
 })();

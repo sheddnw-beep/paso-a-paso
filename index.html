@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paso a paso Spanish</title>
-<meta name="claude:search" content="A personal Spanish study app built around a 30-step grammar course. Hold a spoken or typed conversation with a Spanish tutor, review vocabulary flashcards with spaced repetition by tap or by voice, do the textbook's own exercises and uploaded worksheets as interactive practice with checked answers, generate similar exercises, and track streaks and accuracy by step. Blue and saffron tile-inspired look with a bottom tab bar on phones.">
+<meta name="claude:search" content="A personal Spanish study app built around a 30-step grammar course. Hold a spoken or typed conversation with a Spanish tutor, review vocabulary flashcards with spaced repetition by tap or by voice, keep handwritten lesson notes with a typed-up copy, do the textbook's own exercises and uploaded worksheets as interactive practice with checked answers, generate similar exercises, and track streaks and accuracy by step. Blue and saffron tile-inspired look with a bottom tab bar on phones.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -61,6 +61,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 nav{display:flex;background:var(--surface);border-top:1px solid var(--line)}
 nav a{flex:1;text-align:center;padding:9px 4px 10px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14px;border-top:3px solid transparent;margin-top:-1px}
 nav a small{display:block;font-weight:400;font-size:11px}
+@media (max-width:420px){nav a{font-size:13px;padding-left:2px;padding-right:2px}}
 nav a[aria-current="page"]{color:var(--cobalt);border-top-color:var(--saffron)}
 main{overflow-y:auto;padding:20px 16px 32px;min-width:0}
 .wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
@@ -165,6 +166,10 @@ label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4
 .ends th{color:var(--muted);font-weight:600}
 .scroll{overflow-x:auto}
 details summary{cursor:pointer;font-weight:600}
+.drop{border:2px dashed var(--line);border-radius:var(--r);padding:22px 16px;text-align:center;background:var(--surface)}
+.drop.over{border-color:var(--saffron);background:var(--cobalt-soft)}
+.page{width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:120px;display:block}
+.transcript{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
 /* exercise */
 .item{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line)}
 .item:first-child{border-top:0}
@@ -191,6 +196,7 @@ details summary{cursor:pointer;font-weight:600}
   <a href="#speak" data-tab="speak">Hablar<small>Speak</small></a>
   <a href="#cards" data-tab="cards">Tarjetas<small>Flashcards</small></a>
   <a href="#practice" data-tab="practice">Ejercicios<small>Exercises</small></a>
+  <a href="#notes" data-tab="notes">Notas<small>Notes</small></a>
 </nav>
 
 <script src="standalone.js"></script>
@@ -241,7 +247,8 @@ let R = null;                                                    // review sessi
 let db=null, uid=null, root=null, sample=null, tts=null, dict=null;
 let store="wait";                                                // wait | ok | none | slow
 let profile={step:10,also:[14,15]};
-const cards=new Map(), sets=new Map(), days=new Map();
+const cards=new Map(), sets=new Map(), days=new Map(), notes=new Map();
+let assets=null;
 const ready={cards:false,days:false,sets:false};
 let lastField=null;
 let esLang="es-US";                  // which Spanish the browser's speech recognition listens for
@@ -269,7 +276,7 @@ function heardEnglish(heard,target){
   const h=norm(heard).replace(/^to /,""), opts=String(target).replace(/\([^)]*\)/g,"").split(/[,;\/]/).map(x=>norm(x).replace(/^to /,"")).filter(Boolean);
   return opts.some(t=> h===t || (" "+h+" ").includes(" "+t+" ") || (t.length>4 && lev(h,t)<=1));
 }
-const tab = () => { const t=location.hash.slice(1); return ["today","speak","cards","practice"].includes(t)?t:"today"; };
+const tab = () => { const t=location.hash.slice(1); return ["today","speak","cards","practice","notes"].includes(t)?t:"today"; };
 function aiError(e){
   const c=e && e.code;
   if(c==="standalone") return e.message;
@@ -355,7 +362,7 @@ function soft(){
   const a=document.activeElement;
   if(U.busy || R || V.live) return;
   if(a && $("#main").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
-  if(tab()==="speak" || (tab()==="practice" && S.run)) return;
+  if(tab()==="speak" || (tab()==="practice" && S.run) || (tab()==="notes" && U.noteOpen)) return;
   render();
 }
 let dayDirty=false, dayWriting=false;
@@ -407,6 +414,7 @@ function connect(d){
   root.onSnapshot(s=>{ got(s); if(s.exists) profile={step:10,also:[14,15],...s.data()}; soft(); },dead);
   root.collection("cards").onSnapshot(s=>{ got(s); cards.clear(); s.docs.forEach(x=>cards.set(x.id,{...x.data()})); if(!s.metadata.fromCache) ready.cards=true; soft(); },dead);
   root.collection("sets").onSnapshot(s=>{ got(s); sets.clear(); s.docs.forEach(x=>sets.set(x.id,{...x.data()})); if(!s.metadata.fromCache) ready.sets=true; soft(); },dead);
+  root.collection("notes").onSnapshot(s=>{ got(s); notes.clear(); s.docs.forEach(x=>notes.set(x.id,{...x.data()})); soft(); },dead);
   root.collection("days").onSnapshot(s=>{ got(s); const k=dayKey(), mine=(dayDirty||dayWriting||!ready.days)?days.get(k):null, was=ready.days;
     const pending = !was ? days.get(k) : null;
     days.clear(); s.docs.forEach(x=>days.set(x.id,{...x.data()}));
@@ -544,16 +552,16 @@ async function shrink(file){
   c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
   return await new Promise(res=>c.toBlob(res,"image/jpeg",.85));
 }
-function pageList(str,n){
+function pageList(str,n,max=6){
   const out=[]; for(const part of String(str||"").split(",")){ const m=part.match(/(\d+)\s*(?:-\s*(\d+))?/); if(!m) continue;
-    for(let p=+m[1]; p<=(m[2]?+m[2]:+m[1]) && out.length<6; p++) if(p>=1 && p<=n && !out.includes(p)) out.push(p); }
+    for(let p=+m[1]; p<=(m[2]?+m[2]:+m[1]) && out.length<max; p++) if(p>=1 && p<=n && !out.includes(p)) out.push(p); }
   if(!out.length) for(let p=1;p<=Math.min(n,4);p++) out.push(p);
   return out;
 }
-async function pdfImages(file,pages){
+async function pdfImages(file,pages,max=6){
   if(!window.pdfjsLib) throw {code:"pdf"};
   const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise, out=[];
-  for(const p of pageList(pages,doc.numPages)){
+  for(const p of pageList(pages,doc.numPages,max)){
     const page=await doc.getPage(p), base=page.getViewport({scale:1}), vp=page.getViewport({scale:Math.min(2.5,1500/Math.max(base.width,base.height))});
     const c=document.createElement("canvas"); c.width=Math.ceil(vp.width); c.height=Math.ceil(vp.height);
     await page.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
@@ -570,6 +578,67 @@ If there are several exercises on the page, include them all in order and start 
 Also pick which course step (1 to 30) it belongs to from this list: ${STEPS.map((s,i)=>(i+1)+" "+s).join("; ")}.
 ${text.trim()?"Pasted text:\n"+text.trim().slice(0,8000)+"\n":""}Return ONLY a JSON object: {"title": short English title, "instructions": the instructions in English, "step": number, ${ITEM_SHAPE}}`,{images});
   return cleanSet(r,{src:"book"});
+}
+/* ---------- handwritten notes ---------- */
+const Files = {      // page images live outside the database: Claude's asset store, or the private repository
+  can:()=> window.PASO ? PASO.files.can() : !!assets,
+  save:async(blob,name)=> window.PASO ? PASO.files.save(blob,name) : (await assets.upload(blob)).id,
+  url:async ref=> window.PASO ? PASO.files.url(ref) : "/_blob/"+ref,
+  drop:async ref=>{ try{ window.PASO ? await PASO.files.drop(ref) : await assets.delete(ref); }catch(e){ console.error(e); } }
+};
+const MAX_PAGES=12;
+async function addNote(files){
+  const pages=[];
+  for(const f of files){ if(pages.length>=MAX_PAGES) break;
+    if(/^image\//.test(f.type)) pages.push(await shrink(f));
+    else if(f.type==="application/pdf" || /\.pdf$/i.test(f.name)) pages.push(...await pdfImages(f,"1-"+MAX_PAGES,MAX_PAGES)); }
+  pages.splice(MAX_PAGES);
+  if(!pages.length) throw {code:"standalone",message:"Those files aren't PDFs or images. Export the notes from reMarkable as PDF or PNG and drop them here."};
+  const id = root ? root.collection("notes").doc().id : "local"+Date.now(), refs=[];
+  for(let i=0;i<pages.length;i++) refs.push(await Files.save(pages[i],id+"-"+(i+1)+".jpg"));
+  let info={};
+  try{ info=await ask(`These are pages of a learner's handwritten notes from Spanish lessons (the learner is an English speaker at A2 to B1). Transcribe them faithfully, page by page, keeping the layout with line breaks and simple indentation. Keep Spanish and English exactly as written, including the learner's mistakes; write [?] for anything you cannot read. Start each page after the first with a line "— page N —".
+Separately, list any Spanish in the notes that is misspelled or wrong, each as "what was written → the correct form (a few words why)".
+Return ONLY a JSON object: {"title": a short English title for what the notes cover, "text": the transcription, "corrections": [strings, may be empty], "step": the course step from 1 to 30 this fits best, or 0 — steps: ${STEPS.map((x,i)=>(i+1)+" "+x).join("; ")}}`,{images:pages}); }
+  catch(e){ console.error(e); U.err="The pages are saved, but Claude couldn't read them just now. Open the note and press Read the handwriting to try again."; }
+  const note={title:String(info.title||"Notes from "+new Date().toLocaleDateString()).slice(0,80),created:Date.now(),pages:refs,
+    text:String(info.text||""),fixes:Array.isArray(info.corrections)?info.corrections.map(String).slice(0,30):[],step:(+info.step>=1&&+info.step<=30)?+info.step:0};
+  saveNote(id,note); U.noteOpen=id;
+}
+function saveNote(id,n){ notes.set(id,n); if(root) root.collection("notes").doc(id).set(n).catch(e=>console.error(e)); }
+function takeFiles(list){
+  const files=[...list]; if(!files.length) return;
+  if(!Files.can()){ U.err=window.PASO?"Notes are kept in your private GitHub repository. Add it and its token in Settings first.":"Notes can't be stored in this view. Open the page on claude.ai while signed in."; const msg=U.err; if(tab()!=="notes"){ addEventListener("hashchange",()=>{ U.err=msg; render(); },{once:true}); location.hash="#notes"; } else render(); return; }
+  if(tab()!=="notes") location.hash="#notes";
+  busy("Saving and reading your notes",()=>addNote(files)).then(()=>{ $("#main").scrollTop=0; });
+}
+async function showPages(){
+  for(const img of document.querySelectorAll("img[data-ref]")){ const ref=img.dataset.ref; img.removeAttribute("data-ref");
+    try{ img.src=await Files.url(ref); }catch(e){ img.alt="This page couldn't be loaded."; } }
+}
+function viewNotes(){
+  const n=U.noteOpen && notes.get(U.noteOpen);
+  if(n){
+    return `<div class="row"><h2 class="grow">${esc(n.title)}</h2><button class="btn ghost" data-act="note-close">All notes</button></div>
+    <p class="muted small">${new Date(n.created).toLocaleDateString(undefined,{weekday:"short",year:"numeric",month:"short",day:"numeric"})} · ${n.pages.length} page${n.pages.length===1?"":"s"}${n.step?` · <span class="pill">Step ${n.step}</span>`:""}</p>
+    ${status()}
+    ${n.pages.map((r,i)=>`<img class="page" data-ref="${esc(r)}" alt="Page ${i+1} of your handwritten notes">`).join("")}
+    ${n.fixes&&n.fixes.length?`<div class="card stack"><strong>Worth double-checking</strong>${n.fixes.map(f=>`<div class="note" lang="es">${esc(f)}</div>`).join("")}</div>`:""}
+    <details class="card"${n.text?"":" open"}><summary>Typed-up version</summary>${n.text?`<div class="transcript" style="margin-top:10px">${esc(n.text)}</div>`:`<p class="muted small" style="margin-top:10px">Not read yet.</p>`}</details>
+    <div class="row"><button class="btn pri" data-act="note-cards"${U.busy||!n.text?" disabled":""}>Make flashcards from this note</button>
+      ${n.text?"":`<button class="btn" data-act="note-read"${U.busy?" disabled":""}>Read the handwriting</button>`}
+      <button class="btn ghost danger" data-act="note-del">${U.armed==="n"+U.noteOpen?"Sure? This removes the pages":"Delete note"}</button></div>`;
+  }
+  const f=norm(U.noteFilter||""), list=[...notes.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0)).filter(([,x])=>!f||norm(x.title+" "+x.text).includes(f));
+  return `<h2>Notas</h2>
+  <div class="drop" id="drop"><p><strong>Drop your handwritten notes here</strong></p>
+    <p class="muted small">Export a notebook or page from reMarkable as PDF or PNG, then drag the file onto this page or choose it below. Up to ${MAX_PAGES} pages at a time. Claude types up the handwriting so you can search it and turn it into flashcards.</p>
+    <label for="note-files" style="align-items:center;margin-top:8px">Choose files<input type="file" id="note-files" accept="image/*,application/pdf,.pdf" multiple></label></div>
+  ${status()}
+  ${notes.size?`<div class="card stack"><label for="note-filter">Search my notes<input type="text" id="note-filter" value="${esc(U.noteFilter||"")}" autocomplete="off"></label>
+    <div class="list">${list.map(([id,x])=>`<div class="li"><span class="grow"><b>${esc(x.title)}</b><br><span class="muted small">${new Date(x.created).toLocaleDateString()} · ${x.pages.length} page${x.pages.length===1?"":"s"}${x.step?" · step "+x.step:""} · ${esc(x.text.replace(/\s+/g," ").slice(0,70))}</span></span>
+      <button class="btn pri" data-act="note-open" data-id="${esc(id)}">Open</button></div>`).join("")||`<p class="muted small">No notes match.</p>`}</div></div>`
+  :`<p class="muted small">Nothing saved yet. Each note you add is kept with its date, its original pages and a typed-up copy.</p>`}`;
 }
 let BOOK=null;                      // the textbook's exercises: null, "loading", "fail" or an array
 function loadBook(){
@@ -803,7 +872,8 @@ function viewPractice(){
 function render(){
   const t=tab(); document.querySelectorAll("#nav a").forEach(a=>{ if(a.dataset.tab===t) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
   const keep=$("#chat-input") ? $("#chat-input").value : "";
-  $("#main").innerHTML=`<div class="wrap">${t==="speak"?viewSpeak():t==="cards"?viewCards():t==="practice"?viewPractice():viewToday()}</div>`;
+  $("#main").innerHTML=`<div class="wrap">${t==="speak"?viewSpeak():t==="cards"?viewCards():t==="practice"?viewPractice():t==="notes"?viewNotes():viewToday()}</div>`;
+  if(t==="notes") showPages();
   if(keep && $("#chat-input")) $("#chat-input").value=keep;
   setSync();
 }
@@ -841,16 +911,17 @@ const ACT = {
   "add-card"(){ const ok=newCard($("#new-es").value,$("#new-en").value,$("#new-ex").value,profile.step);
     U.err=ok?"":"Fill in both Spanish and English. A word already in your deck isn't added twice."; render(); if(ok) enrich(); },
   "del-card"(b){ const id=b.dataset.id; if(U.armed!=="c"+id){ U.armed="c"+id; b.textContent="Sure?"; return; } U.armed=""; cards.delete(id); root && root.collection("cards").doc(id).delete().catch(()=>{}); render(); },
-  "gen-cards"(b){ const src=$("#gen-src").value.trim(), verbsOnly=b.dataset.kind==="verbs";
-    busy("Writing cards",async()=>{ const have=[...cards.values()].slice(0,250).map(c=>c.es);
-      const r=await ask(`Make 10 Spanish vocabulary flashcards for an adult English speaker at A2 to B1. In their course, ${focusText()}.
-${src?"The learner asked for cards from this (a word list or a topic): "+src.slice(0,1500)+"\nIf they listed specific words, make a card for each of those (up to 20) instead of inventing others.":"Choose useful, common words and phrases that go naturally with those steps."}
-${verbsOnly?"Every card must be a verb (infinitive). Make about half of them verbs that are irregular or stem-changing in the present, preterite or imperfect.":"Unless the learner listed specific words, include at least 4 verbs."}
-Do not include any of these, which are already in the deck: ${JSON.stringify(have)}
-For each card also say whether it is a verb. ${CONJ_SHAPE}
-Return ONLY a JSON array: [{"es": the Spanish word or short phrase (nouns with their article, verbs as infinitives), "en": the English meaning, "ex": one short, natural Spanish example sentence, "verb": true or false, "irregular": true or false, "pres": [5 forms], "pret": [5 forms], "imp": [5 forms]}] (leave out the three tense arrays when "verb" is false)`);
-      U.gen=(Array.isArray(r)?r:[]).filter(x=>x&&x.es&&x.en).slice(0,20).map(x=>({es:String(x.es),en:String(x.en),ex:String(x.ex||""),extra:verbFields(x)}));
-      if(!U.gen.length){ U.gen=null; throw {code:"bad_json"}; } }); },
+  "gen-cards"(b){ genCards($("#gen-src").value.trim(), b.dataset.kind==="verbs"); },
+  "note-open"(b){ U.noteOpen=b.dataset.id; U.err=""; render(); $("#main").scrollTop=0; },
+  "note-close"(){ U.noteOpen=null; U.err=""; U.armed=""; render(); },
+  "note-cards"(){ const n=notes.get(U.noteOpen); if(!n) return; U.cards="home"; R=null; location.hash="#cards";
+    genCards("These are my class notes. Make cards for the Spanish vocabulary and verbs in them:\n"+n.text.slice(0,6000),false); },
+  "note-read"(){ const id=U.noteOpen, n=notes.get(id); if(!n) return;
+    busy("Reading the handwriting",async()=>{ const imgs=[]; for(const r of n.pages) imgs.push(await (await fetch(await Files.url(r))).blob());
+      const info=await ask(`Transcribe these pages of a learner's handwritten Spanish class notes faithfully, page by page, keeping line breaks; keep the learner's mistakes and write [?] where unreadable. Return ONLY a JSON object: {"title": short English title, "text": the transcription, "corrections": [each as "what was written → correct form (why)"]}`,{images:imgs});
+      saveNote(id,{...n,title:String(info.title||n.title).slice(0,80),text:String(info.text||""),fixes:Array.isArray(info.corrections)?info.corrections.map(String).slice(0,30):[]}); }); },
+  "note-del"(b){ const id=U.noteOpen, n=notes.get(id); if(!n) return; if(U.armed!=="n"+id){ U.armed="n"+id; b.textContent="Sure? This removes the pages"; return; }
+    U.armed=""; U.noteOpen=null; notes.delete(id); root && root.collection("notes").doc(id).delete().catch(()=>{}); n.pages.forEach(r=>Files.drop(r)); render(); },
   "gen-keep"(){ U.gen.forEach((g,i)=>{ if($("#gen-"+i).checked) newCard(g.es,g.en,g.ex,profile.step,g.extra); }); U.gen=null; render(); },
   "gen-drop"(){ U.gen=null; render(); },
 
@@ -870,6 +941,16 @@ Return ONLY a JSON array: [{"es": the Spanish word or short phrase (nouns with t
   "run-check"(){ checkRun(); },
   "del-set"(b){ const id=b.dataset.id; if(U.armed!=="s"+id){ U.armed="s"+id; b.textContent="Sure?"; return; } U.armed=""; sets.delete(id); root && root.collection("sets").doc(id).delete().catch(()=>{}); render(); }
 };
+function genCards(src,verbsOnly){
+    return busy("Writing cards",async()=>{ const have=[...cards.values()].slice(0,250).map(c=>c.es);
+      const r=await ask(`Make 10 Spanish vocabulary flashcards for an adult English speaker at A2 to B1. In their course, ${focusText()}.
+${src?"The learner asked for cards from this (a word list or a topic): "+src.slice(0,6500)+"\nIf they listed specific words, make a card for each of those (up to 20) instead of inventing others.":"Choose useful, common words and phrases that go naturally with those steps."}
+${verbsOnly?"Every card must be a verb (infinitive). Make about half of them verbs that are irregular or stem-changing in the present, preterite or imperfect.":"Unless the learner listed specific words, include at least 4 verbs."}
+Do not include any of these, which are already in the deck: ${JSON.stringify(have)}
+For each card also say whether it is a verb. ${CONJ_SHAPE}
+Return ONLY a JSON array: [{"es": the Spanish word or short phrase (nouns with their article, verbs as infinitives), "en": the English meaning, "ex": one short, natural Spanish example sentence, "verb": true or false, "irregular": true or false, "pres": [5 forms], "pret": [5 forms], "imp": [5 forms]}] (leave out the three tense arrays when "verb" is false)`);
+      U.gen=(Array.isArray(r)?r:[]).filter(x=>x&&x.es&&x.en).slice(0,20).map(x=>({es:String(x.es),en:String(x.en),ex:String(x.ex||""),extra:verbFields(x)}));
+      if(!U.gen.length){ U.gen=null; throw {code:"bad_json"}; } }); }
 const newSetId = () => root ? root.collection("sets").doc().id : "local"+Date.now();
 
 document.addEventListener("click",e=>{
@@ -883,6 +964,7 @@ document.addEventListener("focusin",e=>{ if(e.target.matches("input[type=text],t
 document.addEventListener("keydown",e=>{ if(e.key==="Enter" && e.target.id==="chat-input"){ e.preventDefault(); ACT["chat-send"](); }
   if(e.key==="Enter" && e.target.id==="conj-in"){ e.preventDefault(); ACT["conj-check"](); } });
 document.addEventListener("change",e=>{
+  if(e.target.id==="note-files"){ takeFiles(e.target.files); return; }
   if(e.target.id==="es-lang"){ esLang=e.target.value; try{ localStorage.setItem("paso.eslang",esLang); }catch(_){ } }
   if(e.target.id==="book-ch"){ U.bookCh=+e.target.value; render(); }
   if(e.target.id==="step" || /^also-/.test(e.target.id)){ profile={...profile,step:+$("#step").value,also:[+$("#also-0").value,+$("#also-1").value].filter(Boolean)}; if(root) root.set(profile).catch(()=>{}); render(); }
@@ -890,8 +972,12 @@ document.addEventListener("change",e=>{
 document.addEventListener("input",e=>{
   if(e.target.id==="filter"){ U.filter=e.target.value; const f=norm(U.filter), all=[...cards.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0));
     $("#card-list").innerHTML=cardRows(f?all.filter(([,c])=>norm(c.es).includes(f)||norm(c.en).includes(f)):all); }
+  else if(e.target.id==="note-filter"){ U.noteFilter=e.target.value; const pos=e.target.selectionStart; render(); const el=$("#note-filter"); el.focus(); el.setSelectionRange(pos,pos); }
   else if(S.run && /^ans-/.test(e.target.id)) readAnswers();
 });
+addEventListener("dragover",e=>{ if(e.dataTransfer && [...e.dataTransfer.types].includes("Files")){ e.preventDefault(); const d=$("#drop"); d && d.classList.add("over"); } });
+addEventListener("dragleave",()=>{ const d=$("#drop"); d && d.classList.remove("over"); });
+addEventListener("drop",e=>{ if(e.dataTransfer && e.dataTransfer.files.length){ e.preventDefault(); takeFiles(e.dataTransfer.files); } });
 addEventListener("hashchange",()=>{ if(V.live) V.stop(); U.err=""; U.note=""; U.armed=""; if(tab()!=="cards"&&R){ R=null; U.cards="home"; } render(); $("#main").scrollTop=0; });
 
 /* ---------- start ---------- */
@@ -905,6 +991,7 @@ function start(saved){
   if(!c || !c.use){ store="none"; setSync(); return; }
   c.use("sample").then(x=>{ sample=x; });
   c.use("tts").then(x=>{ tts=x; });
+  c.use("assets").then(x=>{ assets=x; if(tab()==="notes") soft(); });
   c.use("dictation").then(x=>{ if(x){ dict=x; wireDictation(); soft(); } });
   Promise.all([c.use("db"),c.use("user")]).then(async([d,u])=>{
     uid = u ? await u.id() : null;
