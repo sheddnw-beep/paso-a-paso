@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
 /* Layout idea: one-screen app shell. Tile strip + wordmark on top, scrolling main, tab bar at the
    bottom on phones and a left rail on wide screens. Cobalt ink on cool paper; saffron marks the one
@@ -248,7 +249,7 @@ let db=null, uid=null, root=null, sample=null, tts=null, dict=null;
 let store="wait";                                                // wait | ok | none | slow
 let profile={step:10,also:[14,15]};
 const cards=new Map(), sets=new Map(), days=new Map(), notes=new Map();
-let assets=null;
+let assets=null, downloads=null;
 const ready={cards:false,days:false,sets:false};
 let lastField=null;
 let esLang="es-US";                  // which Spanish the browser's speech recognition listens for
@@ -362,7 +363,7 @@ function soft(){
   const a=document.activeElement;
   if(U.busy || R || V.live) return;
   if(a && $("#main").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
-  if(tab()==="speak" || (tab()==="practice" && S.run) || (tab()==="notes" && U.noteOpen)) return;
+  if(tab()==="speak" || (tab()==="practice" && S.run) || (tab()==="notes" && (U.noteOpen || U.nb))) return;
   render();
 }
 let dayDirty=false, dayWriting=false;
@@ -617,6 +618,60 @@ async function showPages(){
   for(const img of document.querySelectorAll("img[data-ref]")){ const ref=img.dataset.ref; img.removeAttribute("data-ref");
     try{ img.src=await Files.url(ref); }catch(e){ img.alt="This page couldn't be loaded."; } }
 }
+/* The running typed notebook: every note's typed-up copy, grouped by the day it was added. */
+function notebookDays(){
+  const by=new Map();
+  [...notes.entries()].sort((a,b)=>(a[1].created||0)-(b[1].created||0)).forEach(e=>{ const k=dayKey(e[1].created||0); if(!by.has(k)) by.set(k,[]); by.get(k).push(e); });
+  return [...by.entries()].map(([key,list])=>({key,notes:list,label:new Date(list[0][1].created).toLocaleDateString(undefined,{weekday:"long",year:"numeric",month:"long",day:"numeric"})}));
+}
+const pdfSafe = t => String(t).replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,"-").replace(/…/g,"...").replace(/→/g,"->").replace(/[^\x09\x0a\x20-\x7e\xa0-\xff]/g,"?");
+function buildPdf(){
+  const doc=new window.jspdf.jsPDF({unit:"pt",format:"letter"}), W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight(), M=56, days=notebookDays();
+  const tocPer=Math.floor((H-2*M-70)/18), tocPages=Math.max(1,Math.ceil(days.length/tocPer));
+  const body=draw=>{                    // run once without drawing to learn each day's page, then for real
+    let page=tocPages+1, y=M; const start={};
+    const fresh=()=>{ page++; y=M; if(draw) doc.addPage(); };
+    const put=(text,size,style,gap)=>{ doc.setFont("helvetica",style); doc.setFontSize(size); const lh=size*1.35;
+      for(const para of String(text).split("\n")){ const lines=para.trim()?doc.splitTextToSize(pdfSafe(para),W-2*M):[""];
+        for(const l of lines){ if(y+lh>H-M) fresh(); if(draw && l) doc.text(l,M,y+size); y+=lh; } }
+      y+=gap; };
+    if(draw) doc.addPage();
+    days.forEach((d,i)=>{ if(i) fresh(); start[d.key]=page; put(d.label,18,"bold",8);
+      d.notes.forEach(([,n])=>{ put(n.title,13,"bold",4); put(n.text||"(not typed up yet)",11,"normal",6);
+        if(n.fixes && n.fixes.length){ put("Worth double-checking",11,"bold",2); n.fixes.forEach(f=>put("- "+f,11,"normal",0)); y+=6; } y+=10; }); });
+    return start; };
+  const start=body(false);
+  doc.setFont("helvetica","bold"); doc.setFontSize(22); doc.text("Spanish notes",M,M+22);
+  doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.text(pdfSafe("Typed from my handwritten notes. Exported "+new Date().toLocaleDateString()+"."),M,M+40);
+  let y=M+70; doc.setFontSize(12);
+  days.forEach((d,i)=>{ if(i && i%tocPer===0){ doc.addPage(); y=M+70; }
+    doc.setTextColor(31,63,191); doc.textWithLink(pdfSafe(d.label),M,y,{pageNumber:start[d.key]});
+    doc.setTextColor(0); doc.text(String(start[d.key]),W-M,y,{align:"right"}); y+=18; });
+  body(true);
+  const n=doc.getNumberOfPages(); doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(120);
+  for(let i=1;i<=n;i++){ doc.setPage(i); doc.text(String(i),W/2,H-28,{align:"center"}); }
+  return doc.output("blob");
+}
+const canPdf = () => !!window.jspdf && (window.PASO || downloads);
+async function savePdf(){
+  const blob=buildPdf(), filename="spanish-notes-"+dayKey()+".pdf";
+  if(downloads && !window.PASO){ await downloads.save({filename,data:blob}); return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+function viewNotebook(){
+  const days=notebookDays();
+  return `<div class="row"><h2 class="grow">Typed notebook</h2><button class="btn ghost" data-act="nb-close">All notes</button></div>
+  <p class="muted small">Every note's typed-up copy in the order you added them, one section per day. New notes join it automatically.</p>
+  ${canPdf()?`<div class="row"><button class="btn pri" data-act="nb-pdf">Download as PDF</button><span class="muted small grow">The PDF has the same contents list with links. Save it, then upload it to Google Drive.</span></div>`
+    :`<p class="muted small">PDF export isn't available in this view.</p>`}
+  ${status()}
+  <div class="card stack"><strong>Contents</strong><div class="list">${days.map(d=>`<div class="li"><span class="grow">${esc(d.label)}</span><span class="muted small">${d.notes.length} note${d.notes.length===1?"":"s"}</span><button class="btn" data-act="nb-jump" data-k="${d.key}">Go</button></div>`).join("")}</div></div>
+  ${days.map(d=>`<section class="card stack" id="day-${d.key}"><h3 style="font-size:20px">${esc(d.label)}</h3>
+    ${d.notes.map(([id,n])=>`<div class="stack"><div class="row"><strong class="grow">${esc(n.title)}</strong><button class="btn ghost" data-act="note-open" data-id="${esc(id)}">Original pages</button></div>
+      <div class="transcript">${n.text?esc(n.text):`<span class="muted">Not typed up yet. Open the original and press Read the handwriting.</span>`}</div>
+      ${n.fixes&&n.fixes.length?`<div class="muted small"><b>Worth double-checking</b>${n.fixes.map(f=>`<br>${esc(f)}`).join("")}</div>`:""}</div>`).join("")}
+    <div class="row"><button class="btn ghost" data-act="nb-top">Back to contents</button></div></section>`).join("")}`;
+}
 function viewNotes(){
   const n=U.noteOpen && notes.get(U.noteOpen);
   if(n){
@@ -630,13 +685,15 @@ function viewNotes(){
       ${n.text?"":`<button class="btn" data-act="note-read"${U.busy?" disabled":""}>Read the handwriting</button>`}
       <button class="btn ghost danger" data-act="note-del">${U.armed==="n"+U.noteOpen?"Sure? This removes the pages":"Delete note"}</button></div>`;
   }
+  if(U.nb && notes.size) return viewNotebook();
   const f=norm(U.noteFilter||""), list=[...notes.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0)).filter(([,x])=>!f||norm(x.title+" "+x.text).includes(f));
   return `<h2>Notas</h2>
   <div class="drop" id="drop"><p><strong>Drop your handwritten notes here</strong></p>
     <p class="muted small">Export a notebook or page from reMarkable as PDF or PNG, then drag the file onto this page or choose it below. Up to ${MAX_PAGES} pages at a time. Claude types up the handwriting so you can search it and turn it into flashcards.</p>
     <label for="note-files" style="align-items:center;margin-top:8px">Choose files<input type="file" id="note-files" accept="image/*,application/pdf,.pdf" multiple></label></div>
   ${status()}
-  ${notes.size?`<div class="card stack"><label for="note-filter">Search my notes<input type="text" id="note-filter" value="${esc(U.noteFilter||"")}" autocomplete="off"></label>
+  ${notes.size?`<div class="row"><button class="btn saf" data-act="nb-open">Open the typed notebook</button><span class="muted small grow">All your notes typed up, by day, with a contents list and PDF export.</span></div>
+  <div class="card stack"><label for="note-filter">Search my notes<input type="text" id="note-filter" value="${esc(U.noteFilter||"")}" autocomplete="off"></label>
     <div class="list">${list.map(([id,x])=>`<div class="li"><span class="grow"><b>${esc(x.title)}</b><br><span class="muted small">${new Date(x.created).toLocaleDateString()} · ${x.pages.length} page${x.pages.length===1?"":"s"}${x.step?" · step "+x.step:""} · ${esc(x.text.replace(/\s+/g," ").slice(0,70))}</span></span>
       <button class="btn pri" data-act="note-open" data-id="${esc(id)}">Open</button></div>`).join("")||`<p class="muted small">No notes match.</p>`}</div></div>`
   :`<p class="muted small">Nothing saved yet. Each note you add is kept with its date, its original pages and a typed-up copy.</p>`}`;
@@ -918,6 +975,11 @@ const ACT = {
   "del-card"(b){ const id=b.dataset.id; if(U.armed!=="c"+id){ U.armed="c"+id; b.textContent="Sure?"; return; } U.armed=""; cards.delete(id); root && root.collection("cards").doc(id).delete().catch(()=>{}); render(); },
   "gen-cards"(b){ genCards($("#gen-src").value.trim(), b.dataset.kind==="verbs"); },
   "note-open"(b){ U.noteOpen=b.dataset.id; U.err=""; render(); $("#main").scrollTop=0; },
+  "nb-open"(){ U.nb=true; U.err=""; render(); $("#main").scrollTop=0; },
+  "nb-close"(){ U.nb=false; U.err=""; render(); },
+  "nb-jump"(b){ const el=document.getElementById("day-"+b.dataset.k); el && el.scrollIntoView({block:"start"}); },
+  "nb-top"(){ $("#main").scrollTop=0; },
+  "nb-pdf"(){ busy("Making the PDF",async()=>{ try{ await savePdf(); }catch(e){ console.error(e); throw {code:"standalone",message:"The PDF couldn't be saved. If a prompt appeared, allow the download and try again."}; } }); },
   "note-close"(){ U.noteOpen=null; U.err=""; U.armed=""; render(); },
   "note-cards"(){ const n=notes.get(U.noteOpen); if(!n) return; U.cards="home"; R=null; location.hash="#cards";
     genCards("These are my class notes. Make cards for the Spanish vocabulary and verbs in them:\n"+n.text.slice(0,6000),false); },
@@ -1001,6 +1063,7 @@ function start(saved){
   if(!c || !c.use){ store="none"; setSync(); return; }
   c.use("sample").then(x=>{ sample=x; });
   c.use("tts").then(x=>{ tts=x; });
+  c.use("downloads").then(x=>{ downloads=x; if(tab()==="notes") soft(); });
   c.use("assets").then(x=>{ assets=x; if(tab()==="notes") soft(); });
   c.use("dictation").then(x=>{ if(x){ dict=x; wireDictation(); soft(); } });
   Promise.all([c.use("db"),c.use("user")]).then(async([d,u])=>{
