@@ -171,6 +171,7 @@ details summary{cursor:pointer;font-weight:600}
 .drop.over{border-color:var(--saffron);background:var(--cobalt-soft)}
 .page{width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:120px;display:block}
 .transcript{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* exercise */
 .item{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line)}
 .item:first-child{border-top:0}
@@ -745,7 +746,7 @@ Items: ${JSON.stringify(open)}`);
     }
     for(let i=0;i<res.length;i++) if(!res[i]) res[i]={ok:false,why:""};
     run.res=res; const ok=res.filter(r=>r.ok).length;
-    saveSet(run.id,{...s,last:{ok,total:res.length,at:Date.now()},tries:(s.tries||0)+1});
+    saveSet(run.id,{...s,last:{ok,total:res.length,at:Date.now()},tries:(s.tries||0)+1,...(ok===res.length||s.done?{done:true}:{})});
     logDay({exTotal:res.length,exOk:ok},{n:s.step,ok,total:res.length});
   });
   $("#main").scrollTop=0;
@@ -885,15 +886,21 @@ function cardRows(shown){
     <button class="btn ghost danger" data-act="del-card" data-id="${esc(id)}">${U.armed==="c"+id?"Sure?":"Delete"}</button></div>`).join("") || `<p class="muted small">No cards match.</p>`;
 }
 
+const TICK = `<span class="pill good" title="Completed with every answer correct">✓<span class="sr"> completed</span></span>`;
+function nextBook(s){ if(!s || !s.bookId || !Array.isArray(BOOK)) return null; const i=BOOK.findIndex(x=>x.id===s.bookId); return i>=0 && BOOK[i+1] || null; }
+function openBook(bid){ const id="book-"+bid; if(sets.get(id)){ startRun(id); return; }
+  const ex=Array.isArray(BOOK) && BOOK.find(x=>x.id===bid); if(!ex) return;
+  busy("Setting up exercise "+ex.id,async()=>{ saveSet(id,await bookSet(ex)); U.bookCh=ex.ch; startRun(id); }); }
 function viewPractice(){
   loadBook();
   if(S.run && sets.get(S.run.id)){
-    const s=sets.get(S.run.id), run=S.run, res=run.res, ok=res?res.filter(r=>r.ok).length:0;
-    return `<div class="row"><h2 class="grow">${esc(s.title)}</h2><button class="btn ghost" data-act="run-close">Close</button></div>
+    const s=sets.get(S.run.id), run=S.run, res=run.res, ok=res?res.filter(r=>r.ok).length:0, nx=nextBook(s);
+    const next=cls=>nx?`<button class="btn ${cls}" data-act="run-next"${U.busy?" disabled":""}>Next: ${esc(nx.id)} →</button>`:"";
+    return `<div class="row"><h2 class="grow">${esc(s.title)} ${s.done?TICK:""}</h2>${res?"":next("")}<button class="btn ghost" data-act="run-close">Close</button></div>
     <p class="muted">${esc(s.instructions)} <span class="pill">Step ${s.step}</span></p>
     ${s.bookId&&!res?`<div class="row"><span class="muted small grow">Does this not match the book, or ask for typing where it shouldn't?</span><button class="btn ghost" data-act="book-rebuild"${U.busy?" disabled":""}>Set it up again</button></div>`:""}
     ${res?`<div class="card row"><strong class="grow" style="font-family:var(--display);font-weight:400;font-size:26px">${ok} / ${res.length}</strong>
-      <button class="btn" data-act="run-retry">Try again</button><button class="btn pri" data-act="similar" data-id="${esc(run.id)}"${U.busy?" disabled":""}>Make a similar one</button></div>`:""}
+      <button class="btn" data-act="run-retry">Try again</button><button class="btn${nx?"":" pri"}" data-act="similar" data-id="${esc(run.id)}"${U.busy?" disabled":""}>Make a similar one</button>${next("pri")}</div>`:""}
     ${status()}
     <div class="card">${s.items.map((it,i)=>{ const r=res&&res[i]; return `<div class="item ${r?(r.ok?"ok":"no"):""}">
       <div class="q" lang="es"><b>${i+1}.</b>${esc(it.q)}</div>
@@ -901,7 +908,8 @@ function viewPractice(){
         :it.choices?`<div class="opts">${it.choices.map((c,j)=>`<label><input type="radio" name="q${i}" id="ans-${i}-${j}" value="${esc(c)}"${run.answers[i]===c?" checked":""}${res?" disabled":""}><span lang="es">${esc(c)}</span></label>`).join("")}</div>`
         :`<input type="text" id="ans-${i}" lang="es" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Answer ${i+1}" value="${esc(run.answers[i])}"${res?" readonly":""}>`}
       ${r?`<div class="fb"><span class="pill ${r.ok?"good":"bad"}">${r.ok?(it.say?"Hecho":"Correcto"):(it.say?"Not done":"Incorrecto")}</span> ${r.ok||it.say?"":`<b lang="es">${esc(it.a)}</b> `}<span class="muted">${esc(r.why)}</span></div>`:""}</div>`; }).join("")}</div>
-    ${res?"":`<div class="row">${ACCENTS()}<span class="grow"></span><button class="btn saf" data-act="run-check"${U.busy?" disabled":""}>Check answers</button></div>`}`;
+    ${res?"":`<div class="row">${ACCENTS()}<span class="grow"></span><button class="btn saf" data-act="run-check"${U.busy?" disabled":""}>Check answers</button></div>`}
+    ${res&&nx?`<div class="row"><span class="grow"></span>${next("pri")}</div>`:""}`;
   }
   const list=[...sets.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0));
   const tag={book:"From my book",similar:"Similar",new:"Generated"};
@@ -910,7 +918,7 @@ function viewPractice(){
   <div class="card stack"><strong>Exercises from my textbook</strong>
     <label for="book-ch">Step${stepSelect("book-ch",U.bookCh||profile.step)}</label>
     ${Array.isArray(BOOK)?`<div class="list">${BOOK.filter(x=>x.ch===(U.bookCh||profile.step)).map(x=>{ const done=sets.get("book-"+x.id);
-      return `<div class="li"><span class="grow"><b>Exercise ${esc(x.id)}</b>${done&&done.last?` <span class="pill ${done.last.ok===done.last.total?"good":""}">${done.last.ok}/${done.last.total}</span>`:""}<br><span class="muted small">${esc(x.text.slice(0,90))}…</span></span>
+      return `<div class="li"><span class="grow"><b>Exercise ${esc(x.id)}</b>${done&&done.done?" "+TICK:""}${done&&done.last?` <span class="pill ${done.last.ok===done.last.total?"good":""}">${done.last.ok}/${done.last.total}</span>`:""}<br><span class="muted small">${esc(x.text.slice(0,90))}…</span></span>
       <button class="btn pri" data-act="book-run" data-id="${esc(x.id)}"${U.busy?" disabled":""}>${done?(done.last?"Redo":"Start"):"Start"}</button></div>`; }).join("")||`<p class="muted small">This step has no numbered exercises.</p>`}</div>`
     :BOOK==="fail"?`<p class="muted small">The textbook exercises couldn't be loaded. ${window.PASO?"Check the data repository and token in Settings; exercises.json must be in that repository.":"Reload the page to try again."}</p>`:`<div class="busy">Loading the book's exercises…</div>`}</div>
   <div class="card stack"><strong>Add another page or worksheet</strong>
@@ -925,7 +933,7 @@ function viewPractice(){
       <label for="gen-n">Items<select id="gen-n"><option>6</option><option selected>10</option><option>15</option></select></label></div>
     <div class="row"><button class="btn pri" data-act="gen-set"${U.busy?" disabled":""}>Write exercise</button></div></div>
   <div class="card stack"><strong>My exercises</strong>
-    ${list.length?`<div class="list">${list.map(([id,s])=>`<div class="li"><span class="grow"><b>${esc(s.title)}</b><br><span class="muted small">${tag[s.src]||"Exercise"} · step ${s.step} · ${s.items.length} items${s.last?` · last ${s.last.ok}/${s.last.total}`:""}</span></span>
+    ${list.length?`<div class="list">${list.map(([id,s])=>`<div class="li"><span class="grow"><b>${esc(s.title)}</b>${s.done?" "+TICK:""}<br><span class="muted small">${tag[s.src]||"Exercise"} · step ${s.step} · ${s.items.length} items${s.last?` · last ${s.last.ok}/${s.last.total}`:""}</span></span>
       <button class="btn pri" data-act="run" data-id="${esc(id)}">Start</button><button class="btn" data-act="similar" data-id="${esc(id)}"${U.busy?" disabled":""}>Similar</button>
       <button class="btn ghost danger" data-act="del-set" data-id="${esc(id)}">${U.armed==="s"+id?"Sure?":"Delete"}</button></div>`).join("")}</div>`
     :`<p class="muted small">Exercises you add or generate stay here with your last score, so you can repeat them before a lesson.</p>`}</div>`;
@@ -1003,10 +1011,9 @@ const ACT = {
   "say-item"(b){ const s=S.run && sets.get(S.run.id); if(s) say(s.items[b.dataset.i].q.replace(/^[A-Z]?\s*\d+[.)]\s*/,""),"es"); },
   "book-rebuild"(){ const id=S.run.id, old=sets.get(id), ex=Array.isArray(BOOK) && old && BOOK.find(x=>x.id===old.bookId);
     if(!ex){ U.err="The book's exercises haven't loaded yet. Try again in a moment."; render(); return; }
-    busy("Setting up exercise "+ex.id+" again",async()=>{ const s=await bookSet(ex); saveSet(id,{...s,tries:old.tries||0}); startRun(id); }); },
-  "book-run"(b){ const id="book-"+b.dataset.id; if(sets.get(id)){ startRun(id); return; }
-    const ex=Array.isArray(BOOK) && BOOK.find(x=>x.id===b.dataset.id); if(!ex) return;
-    busy("Setting up exercise "+ex.id,async()=>{ saveSet(id,await bookSet(ex)); startRun(id); }); },
+    busy("Setting up exercise "+ex.id+" again",async()=>{ const s=await bookSet(ex); saveSet(id,{...s,tries:old.tries||0,...(old.done?{done:true}:{})}); startRun(id); }); },
+  "book-run"(b){ openBook(b.dataset.id); },
+  "run-next"(){ const nx=nextBook(sets.get(S.run.id)); if(nx){ U.err=""; U.bookCh=nx.ch; openBook(nx.id); } },
   "run-close"(){ S.run=null; U.err=""; render(); },
   "run-retry"(){ startRun(S.run.id); },
   "run-check"(){ checkRun(); },
