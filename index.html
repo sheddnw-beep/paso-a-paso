@@ -526,12 +526,13 @@ function sendChat(text){
 /* ---------- exercises ---------- */
 function cleanSet(r, extra){
   const items=(Array.isArray(r.items)?r.items:[]).map(x=>({q:String(x.q||""),a:String(x.a||""),alt:Array.isArray(x.alt)?x.alt.map(String).slice(0,6):[],
-    ...(Array.isArray(x.choices)&&x.choices.length>1?{choices:x.choices.map(String).slice(0,6)}:{})})).filter(x=>x.q&&x.a).slice(0,40);
+    ...(x.say===true?{say:true}:{}),
+    ...(Array.isArray(x.choices)&&x.choices.length>1&&x.say!==true?{choices:x.choices.map(String).slice(0,6)}:{})})).filter(x=>x.q&&(x.a||x.say)).slice(0,40);
   if(!items.length) throw {code:"bad_json"};
   let step=parseInt(r.step,10); if(!(step>=1&&step<=30)) step=extra.step||profile.step;
   return {title:String(r.title||"Practice").slice(0,80),instructions:String(r.instructions||"").slice(0,400),items,step,created:Date.now(),...extra,step};
 }
-const ITEM_SHAPE = `"items":[{"q": the prompt shown to the learner (use ___ for a blank and put the infinitive or hint in parentheses), "a": the best answer, only the text the learner should type, "alt": [other fully acceptable answers], "choices": [the options, only for multiple-choice items]}]`;
+const ITEM_SHAPE = `"items":[{"q": the prompt shown to the learner (use ___ for a blank and put the infinitive or hint in parentheses), "a": the best answer, only the text the learner should type, "alt": [other fully acceptable answers], "choices": [the options, only for multiple-choice items], "say": true only for an item where the learner just reads or pronounces the sentence aloud and writes nothing (then "a" is "")}]`;
 async function genSet(step,type,n){
   const r=await ask(`Write an original Spanish practice exercise for an adult English speaker at A2 to B1.
 Grammar focus: ${stepName(step)}. Exercise type: ${TYPES[type][1]}. Number of items: ${n}.
@@ -652,6 +653,7 @@ async function bookSet(ex){
 - The raw text may run on into the lesson that follows the exercise, and may contain stray page headers. Ignore all of that; the answer key shows how many items there are.
 - Take each answer from the answer key. Where the key gives alternatives ("or", "/"), put the first in "a" and the others in "alt". Leave explanatory notes in parentheses out of "a". Where the key says answers will vary, write a good model answer.
 - If the exercise has parts (A, B, C), start each item's prompt with its part letter.
+- If the exercise only asks the learner to read or pronounce sentences aloud, give each item "say": true and "a": "", and put just the Spanish sentence in "q".
 Raw text:
 ${ex.text}
 Answer key:
@@ -663,11 +665,12 @@ Return ONLY a JSON object: {"title": short English title, "instructions": string
 function startRun(id){ const s=sets.get(id); if(!s) return; S.run={id,answers:s.items.map(()=>""),res:null}; render(); $("#main").scrollTop=0; }
 function readAnswers(){
   if(!S.run) return; const s=sets.get(S.run.id); if(!s) return;
-  s.items.forEach((it,i)=>{ if(it.choices){ const c=document.querySelector(`input[name="q${i}"]:checked`); S.run.answers[i]=c?c.value:""; } else { const el=$("#ans-"+i); if(el) S.run.answers[i]=el.value; } });
+  s.items.forEach((it,i)=>{ if(it.say){ const el=$("#ans-"+i); if(el) S.run.answers[i]=el.checked?"1":""; } else if(it.choices){ const c=document.querySelector(`input[name="q${i}"]:checked`); S.run.answers[i]=c?c.value:""; } else { const el=$("#ans-"+i); if(el) S.run.answers[i]=el.value; } });
 }
 async function checkRun(){
   readAnswers(); const run=S.run, s=sets.get(run.id); if(!s) return;
   const res=s.items.map((it,i)=>{ const a=run.answers[i], good=[it.a,...(it.alt||[])];
+    if(it.say) return {ok:!!a,why:a?"":"Not ticked."};
     if(!a.trim()) return {ok:false,why:"No answer."};
     if(good.some(g=>normKeep(g)===normKeep(a))) return {ok:true,why:""};
     if(good.some(g=>norm(g)===norm(a))) return {ok:true,why:"Right. Watch the accent marks: "+it.a};
@@ -831,14 +834,16 @@ function viewPractice(){
     const s=sets.get(S.run.id), run=S.run, res=run.res, ok=res?res.filter(r=>r.ok).length:0;
     return `<div class="row"><h2 class="grow">${esc(s.title)}</h2><button class="btn ghost" data-act="run-close">Close</button></div>
     <p class="muted">${esc(s.instructions)} <span class="pill">Step ${s.step}</span></p>
+    ${s.bookId&&!res?`<div class="row"><span class="muted small grow">Does this not match the book, or ask for typing where it shouldn't?</span><button class="btn ghost" data-act="book-rebuild"${U.busy?" disabled":""}>Set it up again</button></div>`:""}
     ${res?`<div class="card row"><strong class="grow" style="font-family:var(--display);font-weight:400;font-size:26px">${ok} / ${res.length}</strong>
       <button class="btn" data-act="run-retry">Try again</button><button class="btn pri" data-act="similar" data-id="${esc(run.id)}"${U.busy?" disabled":""}>Make a similar one</button></div>`:""}
     ${status()}
     <div class="card">${s.items.map((it,i)=>{ const r=res&&res[i]; return `<div class="item ${r?(r.ok?"ok":"no"):""}">
       <div class="q" lang="es"><b>${i+1}.</b>${esc(it.q)}</div>
-      ${it.choices?`<div class="opts">${it.choices.map((c,j)=>`<label><input type="radio" name="q${i}" id="ans-${i}-${j}" value="${esc(c)}"${run.answers[i]===c?" checked":""}${res?" disabled":""}><span lang="es">${esc(c)}</span></label>`).join("")}</div>`
+      ${it.say?`<div class="row"><label style="flex-direction:row;align-items:center;gap:8px;font-size:16px;color:var(--ink)"><input type="checkbox" id="ans-${i}"${run.answers[i]?" checked":""}${res?" disabled":""}>I said it aloud</label><button class="btn ghost" data-act="say-item" data-i="${i}">Listen</button></div>`
+        :it.choices?`<div class="opts">${it.choices.map((c,j)=>`<label><input type="radio" name="q${i}" id="ans-${i}-${j}" value="${esc(c)}"${run.answers[i]===c?" checked":""}${res?" disabled":""}><span lang="es">${esc(c)}</span></label>`).join("")}</div>`
         :`<input type="text" id="ans-${i}" lang="es" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Answer ${i+1}" value="${esc(run.answers[i])}"${res?" readonly":""}>`}
-      ${r?`<div class="fb"><span class="pill ${r.ok?"good":"bad"}">${r.ok?"Correcto":"Incorrecto"}</span> ${r.ok?"":`<b lang="es">${esc(it.a)}</b> `}<span class="muted">${esc(r.why)}</span></div>`:""}</div>`; }).join("")}</div>
+      ${r?`<div class="fb"><span class="pill ${r.ok?"good":"bad"}">${r.ok?(it.say?"Hecho":"Correcto"):(it.say?"Not done":"Incorrecto")}</span> ${r.ok||it.say?"":`<b lang="es">${esc(it.a)}</b> `}<span class="muted">${esc(r.why)}</span></div>`:""}</div>`; }).join("")}</div>
     ${res?"":`<div class="row">${ACCENTS()}<span class="grow"></span><button class="btn saf" data-act="run-check"${U.busy?" disabled":""}>Check answers</button></div>`}`;
   }
   const list=[...sets.entries()].sort((a,b)=>(b[1].created||0)-(a[1].created||0));
@@ -933,6 +938,10 @@ const ACT = {
   similar(b){ const base=sets.get(b.dataset.id); if(!base) return; readAnswers();
     busy("Writing a similar exercise",async()=>{ const s=await similarSet(base); const id=newSetId(); saveSet(id,s); startRun(id); }); },
   run(b){ startRun(b.dataset.id); },
+  "say-item"(b){ const s=S.run && sets.get(S.run.id); if(s) say(s.items[b.dataset.i].q.replace(/^[A-Z]?\s*\d+[.)]\s*/,""),"es"); },
+  "book-rebuild"(){ const id=S.run.id, old=sets.get(id), ex=Array.isArray(BOOK) && old && BOOK.find(x=>x.id===old.bookId);
+    if(!ex){ U.err="The book's exercises haven't loaded yet. Try again in a moment."; render(); return; }
+    busy("Setting up exercise "+ex.id+" again",async()=>{ const s=await bookSet(ex); saveSet(id,{...s,tries:old.tries||0}); startRun(id); }); },
   "book-run"(b){ const id="book-"+b.dataset.id; if(sets.get(id)){ startRun(id); return; }
     const ex=Array.isArray(BOOK) && BOOK.find(x=>x.id===b.dataset.id); if(!ex) return;
     busy("Setting up exercise "+ex.id,async()=>{ saveSet(id,await bookSet(ex)); startRun(id); }); },
@@ -964,6 +973,7 @@ document.addEventListener("focusin",e=>{ if(e.target.matches("input[type=text],t
 document.addEventListener("keydown",e=>{ if(e.key==="Enter" && e.target.id==="chat-input"){ e.preventDefault(); ACT["chat-send"](); }
   if(e.key==="Enter" && e.target.id==="conj-in"){ e.preventDefault(); ACT["conj-check"](); } });
 document.addEventListener("change",e=>{
+  if(S.run && /^ans-\d+$/.test(e.target.id) && e.target.type==="checkbox"){ readAnswers(); return; }
   if(e.target.id==="note-files"){ takeFiles(e.target.files); return; }
   if(e.target.id==="es-lang"){ esLang=e.target.value; try{ localStorage.setItem("paso.eslang",esLang); }catch(_){ } }
   if(e.target.id==="book-ch"){ U.bookCh=+e.target.value; render(); }
