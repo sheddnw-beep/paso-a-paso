@@ -244,6 +244,8 @@ let profile={step:10,also:[14,15]};
 const cards=new Map(), sets=new Map(), days=new Map();
 const ready={cards:false,days:false,sets:false};
 let lastField=null;
+let esLang="es-US";                  // which Spanish the browser's speech recognition listens for
+try{ esLang=localStorage.getItem("paso.eslang")||esLang; }catch(_){ }
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -304,14 +306,14 @@ function say(text, lang="es", rate=1){
 }
 function hush(){ try{ tts && tts.stop(); }catch(_){ } try{ window.speechSynthesis && speechSynthesis.cancel(); }catch(_){ } }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const V = { live:false, blocked:false, fin:"", part:"", onText:null, onEnd:null, rec:null,
+const V = { live:false, blocked:false, fin:"", part:"", alts:[], onText:null, onEnd:null, rec:null,
   kind(){ return this.blocked ? null : dict ? "dictation" : SR ? "speech" : null; },
   setLive(b){ this.live=b; document.querySelectorAll(".mic").forEach(m=>{ m.classList.toggle("live",b); m.setAttribute("aria-pressed",b); }); },
   emit(){ this.onText && this.onText((this.fin+" "+this.part).trim()); },
   end(){ this.setLive(false); const cb=this.onEnd; this.onEnd=null; this.onText=null; cb && cb(this.fin.trim()); },
   fail(msg){ U.note=msg; },
   start(lang,onText,onEnd){       // must run straight from a click
-    hush(); this.fin=""; this.part=""; this.onText=onText; this.onEnd=onEnd;
+    hush(); this.fin=""; this.part=""; this.alts=[]; this.onText=onText; this.onEnd=onEnd;
     if(dict){
       dict.start(lang==="es"?{language:"es"}:undefined).catch(e=>{
         if(e.code==="not_granted"){ this.blocked=true; this.fail("Voice input is switched off for this page. You can type instead, or use the microphone key on your keyboard."); render(); }
@@ -322,8 +324,8 @@ const V = { live:false, blocked:false, fin:"", part:"", onText:null, onEnd:null,
     }
     if(SR){
       try{
-        const r=this.rec=new SR(); r.lang=lang==="es"?"es-MX":"en-US"; r.interimResults=true; r.continuous=true;
-        r.onresult=ev=>{ let f="",p=""; for(const x of ev.results){ if(x.isFinal) f+=x[0].transcript+" "; else p+=x[0].transcript; } this.fin=f.trim(); this.part=p; this.emit(); };
+        const r=this.rec=new SR(); r.lang=lang==="es"?esLang:"en-US"; r.interimResults=true; r.continuous=true; r.maxAlternatives=4;
+        r.onresult=ev=>{ let f="",p=""; for(const x of ev.results){ if(x.isFinal){ f+=x[0].transcript+" "; this.alts=Array.from(x,a=>a.transcript); } else p+=x[0].transcript; } this.fin=f.trim(); this.part=p; this.emit(); };
         r.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"||ev.error==="audio-capture"){ this.blocked=true; this.fail("Voice input isn't available in this view. Type instead, use the microphone key on your phone's keyboard, or open this page in Chrome."); } };
         r.onend=()=>{ if(this.part){ this.fin=(this.fin+" "+this.part).trim(); this.part=""; } const wasBlocked=this.blocked; this.end(); if(wasBlocked) render(); };
         r.start(); this.setLive(true);
@@ -338,6 +340,8 @@ function wireDictation(){
   dict.onState(({state})=>{ if(state==="idle"){ if(V.onEnd||V.live) V.end(); } else V.setLive(true); });
 }
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const LANGS = {"es-US":"Spanish (United States)","es-MX":"Spanish (Mexico)","es-ES":"Spanish (Spain)","es-419":"Spanish (Latin America)"};
+const langPick = () => V.kind()==="speech" ? `<label for="es-lang">The microphone listens for${`<select id="es-lang">${Object.keys(LANGS).map(k=>`<option value="${k}"${k===esLang?" selected":""}>${LANGS[k]}</option>`).join("")}</select>`}</label>` : "";
 const micBtn = (act,label) => V.kind() ? `<button class="mic" data-act="${act}" aria-label="${esc(label)}" aria-pressed="false">${MIC}</button>` : "";
 
 /* ---------- saved data ---------- */
@@ -464,9 +468,10 @@ function promptCard(){
 }
 function judge(text){
   const c=cards.get(R.queue[R.i].id), q=R.q, ans=qAnswer(c,q); R.heard=text; R.note="";
-  if(q.type==="es-en") R.match=heardEnglish(text,c.en);
-  else if(q.type==="en-es") R.match=heardMatches(text,c.es);
-  else if(R.voice) R.match=stripPron(norm(text))===norm(ans);
+  const said=R.voice ? [text,...V.alts] : [text];          // the recognizer's other guesses count too
+  if(q.type==="es-en") R.match=said.some(t=>heardEnglish(t,c.en));
+  else if(q.type==="en-es") R.match=said.some(t=>heardMatches(t,c.es));
+  else if(R.voice) R.match=said.some(t=>stripPron(norm(t))===norm(ans) || (" "+norm(t)+" ").includes(" "+norm(ans)+" "));
   else{ const t=stripPron(normKeep(text).replace(/^tú /,"tu ").replace(/^él /,"el ")), plain=stripPron(norm(text));
     R.match = t===normKeep(ans) || normKeep(text)===normKeep(ans);
     if(!R.match && plain===norm(ans)) R.note="Only the accent mark is off, and in this tense it changes the meaning."; }
@@ -674,7 +679,7 @@ function viewSpeak(){
   ${msgs.length?`<div class="composer">${micBtn("chat-mic","Speak your answer")}
     <input type="text" id="chat-input" lang="es" autocomplete="off" spellcheck="false" placeholder="Escribe o habla…" aria-label="Your message">
     <button class="btn pri" data-act="chat-send"${U.busy?" disabled":""}>Enviar</button></div>
-    <div class="row">${ACCENTS()}<button class="btn ghost" data-act="chat-new">New conversation</button></div>`:""}`;
+    <div class="row">${ACCENTS()}<button class="btn ghost" data-act="chat-new">New conversation</button></div>${langPick()}`:""}`;
 }
 
 function conjTable(c,q){
@@ -723,6 +728,7 @@ function viewCards(){
       ${!due&&all.length?`<button class="btn ghost" data-act="review-any">Practice anyway</button>`:""}
       ${!all.length&&ready.cards?`<button class="btn" data-act="starter">Add 30 starter cards</button>`:""}</div>
     ${todo?`<div class="row">${U.enriching?`<span class="busy">Working out which cards are verbs and how they conjugate…</span>`:`<span class="muted small grow">${todo} card${todo===1?" hasn't":"s haven't"} been checked for verb forms yet.</span><button class="btn" data-act="enrich">Add conjugations</button>`}</div>`:""}
+    ${langPick()}
     ${V.kind()?"":`<p class="muted small">Voice review needs speech input, which this view doesn't offer. It works in Chrome on a phone or computer.</p>`}</div>
   ${status()}
   ${U.gen?`<div class="card stack"><strong>Choose the cards to keep</strong><div class="list">${U.gen.map((g,i)=>`<label class="li" style="flex-direction:row"><input type="checkbox" id="gen-${i}" checked><span class="grow"><b lang="es">${esc(g.es)}</b> · ${esc(g.en)} ${g.extra.v?`<span class="pill ${g.extra.irr?"bad":""}">${g.extra.irr?"irregular verb":"verb"}</span>`:""}<br><span class="muted small" lang="es">${esc(g.ex)}</span></span></label>`).join("")}</div>
@@ -824,7 +830,8 @@ const ACT = {
   "card-hear"(){ promptCard(); },
   "card-skip"(){ R.heard=""; R.match=false; R.note=""; render(); const c=cards.get(R.queue[R.i].id); if(c && R.q.type!=="es-en") say(qAnswer(c,R.q),"es"); },
   "card-mic"(){ if(V.live){ V.stop(); return; } U.note="";
-    V.start(R.q.type==="es-en"?"en":"es",t=>{ const h=$("#heard"); if(h) h.textContent=t||"Listening…"; }, t=>{ if(!R) return; if(!t){ render(); return; }
+    const want=R.q.type==="es-en"?"en":"es"; { const h=$("#heard"); if(h) h.textContent="Listening for "+(want==="es"?"Spanish":"English")+"…"; }
+    V.start(want,t=>{ const h=$("#heard"); if(h && t) h.textContent=t; }, t=>{ if(!R) return; if(!t){ render(); return; }
       judge(t); render(); const c=cards.get(R.queue[R.i].id); if(R.q.type!=="es-en") say(qAnswer(c,R.q),"es"); }); },
   "conj-check"(){ const v=$("#conj-in").value; if(!v.trim()) return; judge(v); render(); },
   "card-next"(){ gradeCard(R.match?2:0); },
@@ -876,6 +883,7 @@ document.addEventListener("focusin",e=>{ if(e.target.matches("input[type=text],t
 document.addEventListener("keydown",e=>{ if(e.key==="Enter" && e.target.id==="chat-input"){ e.preventDefault(); ACT["chat-send"](); }
   if(e.key==="Enter" && e.target.id==="conj-in"){ e.preventDefault(); ACT["conj-check"](); } });
 document.addEventListener("change",e=>{
+  if(e.target.id==="es-lang"){ esLang=e.target.value; try{ localStorage.setItem("paso.eslang",esLang); }catch(_){ } }
   if(e.target.id==="book-ch"){ U.bookCh=+e.target.value; render(); }
   if(e.target.id==="step" || /^also-/.test(e.target.id)){ profile={...profile,step:+$("#step").value,also:[+$("#also-0").value,+$("#also-1").value].filter(Boolean)}; if(root) root.set(profile).catch(()=>{}); render(); }
 });
