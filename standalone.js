@@ -102,10 +102,11 @@ async function sample(input,opts={}){
 sample.limits=async()=>({images:true});
 
 /* ---------- the textbook exercises live in the private repository, never in the public one ---------- */
-async function book(){
-  if(hasRepo()){ const r=await gh("exercises.json",{headers:RAW}); if(r.ok) return r.json(); }
-  const r=await fetch("exercises.json"); if(!r.ok) throw 0; return r.json();
+async function data(name){                 // a read-only file kept in the private repository (the book's exercises and word lists)
+  if(hasRepo()){ const r=await gh(name,{headers:RAW}); if(r.ok) return r.json(); }
+  const r=await fetch(name); if(!r.ok) throw 0; return r.json();
 }
+const book=()=>data("exercises.json");
 
 /* ---------- files (pages of handwritten notes) are stored in the private repository under notes/ ---------- */
 const urls={};
@@ -155,6 +156,6 @@ addEventListener("DOMContentLoaded",()=>{
 
 const caps={ db:{doc,collection}, user:{id:async()=>"me"}, sample };
 window.claude={ use:async name=>caps[name]||null };
-window.PASO={ book, files, label:()=>syncState==="ok"?"Synced to your GitHub":syncState==="local"?"Saved on this device only":syncState==="auth"?"GitHub refused the token or repository":syncState==="fail"?"Sync failed; saved on this device":"Syncing" };
+window.PASO={ book, data, files, label:()=>syncState==="ok"?"Synced to your GitHub":syncState==="local"?"Saved on this device only":syncState==="auth"?"GitHub refused the token or repository":syncState==="fail"?"Sync failed; saved on this device":"Syncing" };
 if(hasRepo()) sync();
 })();

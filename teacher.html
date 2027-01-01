@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assign Spanish homework</title>
+<style>
+:root{--bg:#f3f4fa;--surface:#fff;--ink:#171a2b;--muted:#5b6078;--line:#d9dcea;--cobalt:#1f3fbf;--saffron:#e8a317;--r:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#10121c;--surface:#191c2b;--ink:#eef0fa;--muted:#a3a8c2;--line:#30344a;--cobalt:#8ea2ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 60px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:26px;margin:8px 0 0;text-wrap:balance}
+h2{font-size:17px;margin:0}
+p{margin:0}.muted{color:var(--muted);font-size:14px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:10px}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+input[type=text],input[type=date],select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;width:100%}
+textarea{min-height:80px;resize:vertical}
+.grid{display:flex;flex-wrap:wrap;gap:8px}
+.chip{flex-direction:row;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:8px 12px;color:var(--ink);font-size:15px;min-height:44px;cursor:pointer}
+.chip input{width:18px;height:18px}
+button{font:inherit;font-weight:600;border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-height:44px;background:var(--surface);color:var(--ink);cursor:pointer}
+button.pri{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+@media (prefers-color-scheme:dark){button.pri{color:#10121c}}
+:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#out{overflow-wrap:anywhere;font-size:14px;background:var(--bg);border-radius:10px;padding:10px}
+ul{margin:0;padding-left:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>Assign Spanish homework</h1>
+<p class="muted">Choose what your student should do, then press <b>Create the homework link</b> and send the link to them by text or email. When they open it, everything you chose is added to the homework list in their study app. Nothing is saved on this page and no account is needed.</p>
+
+<section><h2>About this assignment</h2>
+<label for="from">Your name (optional)<input type="text" id="from" maxlength="40" autocomplete="name"></label>
+<label for="due">Due date (optional)<input type="date" id="due"></label></section>
+
+<section><h2>Exercises from the book</h2>
+<p class="muted">Complete Spanish Step-by-Step. Pick a chapter, then tick the exercises. You can pick from several chapters.</p>
+<label for="ch">Chapter<select id="ch"></select></label>
+<div class="grid" id="exs"></div>
+<label class="chip" style="align-self:flex-start"><input type="checkbox" id="voc"><span id="voc-l">Study this chapter's vocabulary with flashcards</span></label></section>
+
+<section><h2>Something else</h2>
+<label for="ex">An exercise for the app to write: describe it (optional)<textarea id="ex" maxlength="1500" placeholder="For example: 12 sentences choosing between preterite and imperfect, about a trip"></textarea></label>
+<label for="cards">Flashcards: list the words, or describe the topic (optional)<textarea id="cards" maxlength="1500" placeholder="For example: la cuenta, la propina, pedir, el camarero"></textarea></label>
+<label for="note">A note or instructions for your student (optional)<textarea id="note" maxlength="1500" placeholder="For example: read the dialogue on page 174 aloud twice"></textarea></label>
+<p class="muted">To assign a worksheet of your own, send the student the file or a photo as usual. They can add it to their homework list themselves.</p></section>
+
+<section><h2>This assignment</h2>
+<ul id="sum"><li class="muted">Nothing chosen yet.</li></ul>
+<div class="row"><button class="pri" id="make">Create the homework link</button><button id="clear">Start over</button></div>
+<div id="res" hidden>
+<p class="muted" id="msg" role="status"></p>
+<div id="out"></div>
+<div class="row" style="margin-top:8px"><button id="share" class="pri">Send</button><button id="copy">Copy</button></div></div></section>
+</main>
+<script>
+"use strict";
+const STEPS=["Nouns, articles, and adjectives","Estar, ser, and subject pronouns","Hay, question words, days, and months",
+"Numbers, dates, and time","Regular verbs in the present","Irregular verbs in the present","Ir and the future with ir a",
+"Adjectives and adverbs","Negatives and prepositions (por and para)","The indirect object and gustar","The direct object",
+"Reflexive verbs","The present subjunctive","The preterite","The imperfect, preterite vs. imperfect, double object pronouns",
+"Ser and estar in the present","Ser and estar in the preterite and imperfect","The present progressive","The past progressive",
+"The present subjunctive: more uses","Commands","Nouns, articles, adjectives, and pronouns in depth","The present perfect",
+"The past perfect and the passive voice","The future tense","The conditional","The present perfect subjunctive",
+"The imperfect subjunctive","The past perfect subjunctive","Idioms and time expressions"];
+const IDS={"1":["1.1","1.2","1.3","1.4","1.5","1.6"],"2":["2.1","2.2","2.3","2.4","2.5","2.6"],"3":["3.1","3.2","3.3","3.4","3.5","3.6","3.7"],"4":["4.1","4.2","4.3","4.4","4.5","4.6"],"5":["5.1","5.2","5.3","5.4","5.5"],"6":["6.1","6.2","6.3","6.4","6.5","6.6","6.7"],"7":["7.1","7.2","7.3","7.4","7.5","7.6","7.7","7.8","7.9","7.10","7.11","7.12"],"8":["8.1","8.2","8.3","8.4","8.5","8.6","8.7","8.8","8.9","8.10"],"9":["9.1","9.2","9.3","9.4","9.5","9.6","9.7","9.8","9.9","9.10","9.11","9.12","9.13"],"10":["10.1","10.2","10.3","10.4","10.5","10.6","10.7","10.8","10.9","10.10","10.11","10.12","10.13"],"11":["11.1","11.2","11.3","11.4","11.5","11.6","11.7","11.8"],"12":["12.1","12.2","12.3","12.4"],"13":["13.1","13.2","13.3","13.4","13.5","13.6","13.7","13.8","13.9","13.10","13.11","13.12"],"14":["14.1","14.2","14.3","14.4","14.5","14.6","14.7","14.8","14.9","14.10","14.11"],"15":["15.1","15.2","15.3","15.4","15.5","15.6","15.7","15.8","15.9","15.10","15.11","15.12","15.13"],"16":["16.1","16.2","16.3","16.4","16.5","16.6","16.7"],"17":["17.1","17.2","17.3","17.4"],"18":["18.1","18.2","18.3","18.4","18.5","18.6","18.7","18.8","18.9"],"19":["19.1","19.2","19.3","19.4","19.5","19.6","19.7","19.8","19.9"],"20":["20.1","20.2","20.3","20.4","20.5","20.6","20.7","20.8","20.9"],"21":["21.1","21.2","21.3","21.4","21.5","21.6","21.7","21.8","21.9","21.10","21.11","21.12","21.13"],"22":["22.1","22.2","22.3","22.4","22.5","22.6","22.7","22.8","22.9","22.10","22.11","22.12"],"23":["23.1","23.2","23.3","23.4","23.5","23.6"],"24":["24.1","24.2","24.3","24.4","24.5","24.6","24.7"],"25":["25.1","25.2","25.3","25.4","25.5","25.6","25.7"],"26":["26.1","26.2","26.3","26.4","26.5"],"27":["27.1","27.2"],"28":["28.1","28.2","28.3","28.4","28.5","28.6","28.7","28.8","28.9","28.10","28.11"],"29":["29.1","29.2","29.3","29.4","29.5","29.6","29.7","29.8","29.9","29.10","29.11","29.12"],"30":["30.1","30.2","30.3","30.4","30.5"]};
+const $=s=>document.querySelector(s);
+const picked=new Set(), vocab=new Set();
+const ch=$("#ch");
+STEPS.forEach((n,i)=>{ const o=document.createElement("option"); o.value=i+1; o.textContent=(i+1)+". "+n; ch.appendChild(o); });
+function showChapter(){
+  const c=+ch.value, box=$("#exs"); box.textContent="";
+  (IDS[c]||[]).forEach(id=>{ const l=document.createElement("label"); l.className="chip"; const i=document.createElement("input"); i.type="checkbox"; i.checked=picked.has(id);
+    i.addEventListener("change",()=>{ i.checked?picked.add(id):picked.delete(id); summary(); }); l.append(i,document.createTextNode(id)); box.appendChild(l); });
+  if(!(IDS[c]||[]).length){ const p=document.createElement("p"); p.className="muted"; p.textContent="This chapter has no numbered exercises."; box.appendChild(p); }
+  $("#voc").checked=vocab.has(c); $("#voc-l").textContent="Study chapter "+c+"'s vocabulary with flashcards";
+}
+const num=a=>a.split(".").map(Number);
+function items(){
+  const out=[...picked].sort((a,b)=>num(a)[0]-num(b)[0]||num(a)[1]-num(b)[1]).map(id=>({k:"b",id}));
+  [...vocab].sort((a,b)=>a-b).forEach(c=>out.push({k:"v",ch:c}));
+  const e=$("#ex").value.trim(), c=$("#cards").value.trim(), n=$("#note").value.trim();
+  if(e) out.push({k:"e",t:e}); if(c) out.push({k:"c",t:c}); if(n) out.push({k:"n",t:n});
+  return out;
+}
+function summary(){
+  const ul=$("#sum"), it=items(); ul.textContent=""; $("#res").hidden=true;
+  const add=t=>{ const li=document.createElement("li"); li.textContent=t; ul.appendChild(li); };
+  if(!it.length){ add("Nothing chosen yet."); ul.firstChild.className="muted"; return; }
+  it.forEach(x=>add(x.k==="b"?"Exercise "+x.id:x.k==="v"?"Vocabulary of chapter "+x.ch:x.k==="e"?"Exercise to write: "+x.t:x.k==="c"?"Flashcards: "+x.t:"Note: "+x.t));
+}
+ch.addEventListener("change",showChapter);
+$("#voc").addEventListener("change",e=>{ const c=+ch.value; e.target.checked?vocab.add(c):vocab.delete(c); summary(); });
+["#ex","#cards","#note"].forEach(s=>$(s).addEventListener("input",summary));
+let message="";
+$("#make").addEventListener("click",()=>{
+  const it=items(), res=$("#res"); res.hidden=false; $("#out").textContent=""; 
+  if(!it.length){ $("#msg").textContent="Choose at least one thing to assign first."; $("#share").hidden=$("#copy").hidden=true; return; }
+  const body={v:1,from:$("#from").value.trim(),due:$("#due").value,items:it};
+  const code=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(body)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const link=new URL("./",location.href).href+"#tarea="+code;
+  message="Your Spanish homework ("+it.length+" item"+(it.length===1?"":"s")+"). Open this link to add it to your app: "+link;
+  $("#msg").textContent="Send this message to your student:"; $("#out").textContent=message; $("#share").hidden=!navigator.share; $("#copy").hidden=false;
+});
+$("#share").addEventListener("click",()=>{ navigator.share({text:message}).catch(()=>{}); });
+$("#copy").addEventListener("click",()=>{ navigator.clipboard.writeText(message).then(()=>{ $("#msg").textContent="Copied. Paste it into a text or email to your student."; },()=>{ $("#msg").textContent="Select the message below and copy it."; }); });
+$("#clear").addEventListener("click",()=>{ picked.clear(); vocab.clear(); ["#ex","#cards","#note"].forEach(s=>$(s).value=""); showChapter(); summary(); });
+showChapter();
+</script>
+</body>
+</html>

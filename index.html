@@ -281,6 +281,7 @@ function heardEnglish(heard,target){
   const h=norm(heard).replace(/^to /,""), opts=String(target).replace(/\([^)]*\)/g,"").split(/[,;\/]/).map(x=>norm(x).replace(/^to /,"")).filter(Boolean);
   return opts.some(t=> h===t || (" "+h+" ").includes(" "+t+" ") || (t.length>4 && lev(h,t)<=1));
 }
+function catchHomework(){ if(!/^#tarea=/.test(location.hash)) return; const hw=readHomework(location.hash); history.replaceState(null,"","#tarea"); if(hw) U.hwIn=hw; else U.err="That homework link is incomplete. Ask your teacher to send it again."; }
 const tab = () => { const t=location.hash.slice(1); return ["today","speak","cards","practice","notes","tarea"].includes(t)?t:"today"; };
 function aiError(e){
   const c=e && e.code;
@@ -447,6 +448,23 @@ function schedule(f,g,boost){   // g: 0 again, 1 hard, 2 good, 3 easy
     const d=new Date(); d.setHours(4,0,0,0); due=d.getTime()+ivl*864e5;
   }
   return {ivl,ease,reps,lapses,due,last:now};
+}
+let VOCAB=null;
+function loadVocab(){
+  if(VOCAB) return; VOCAB="loading";
+  (window.PASO ? PASO.data("vocab.json") : fetch("vocab.json").then(r=>{ if(!r.ok) throw 0; return r.json(); })).then(d=>{ if(!d || typeof d!=="object") throw 0; VOCAB=d; soft(); }).catch(()=>{ VOCAB="fail"; soft(); });
+}
+const chWords = ch => (VOCAB && typeof VOCAB==="object" && Array.isArray(VOCAB[ch])) ? VOCAB[ch] : [];
+function chCards(ch){ const want=new Set(chWords(ch).map(w=>norm(w[0]))); return [...cards.entries()].filter(([,c])=>want.has(norm(c.es))); }
+function startChapter(ch,voice){
+  chWords(ch).forEach(w=>newCard(w[0],w[1],"",ch,{bk:1}));            // put any of the chapter's words not yet in the deck into it
+  const now=Date.now(), all=[];
+  for(const [id,c] of chCards(ch)){ all.push({id,k:"m",due:c.due||0,reps:c.reps||0}); if(hasConj(c)) all.push({id,k:"c",due:(c.cj&&c.cj.due)||0,reps:(c.cj&&c.cj.reps)||0}); }
+  if(!all.length) return;
+  const rank=x=>!x.reps?1:x.due<=now?0:2;                               // due first, then new, then the ones already known
+  const q=all.map(x=>({...x,r:Math.random()})).sort((a,b)=>rank(a)-rank(b)||a.r-b.r).slice(0,25).map(x=>({id:x.id,k:x.k})).sort(()=>Math.random()-.5);
+  R={queue:q,i:0,flipped:false,voice,heard:null,match:false,note:"",done:0,ok:0,q:null,ch};
+  R.q=makeQ(); U.cards="review"; render(); if(voice) promptCard(); enrich();
 }
 function dueItems(){
   const now=Date.now(), out=[];
@@ -825,7 +843,7 @@ function viewCards(){
     const q=R.q, ans=qAnswer(c,q), done=R.heard!==null;
     const ask = q.type==="es-en" ? ["What does it mean in English?",c.es,"es",""] : q.type==="en-es" ? ["How do you say it in Spanish?",c.en,"en",""]
       : [TENSES[q.tense]+" · "+PERSONS[q.person],c.es,"es",c.en];
-    const head=`<div class="row"><h2 class="grow">${R.voice?"Voice review":"Review"}</h2>${c.irr?`<span class="pill bad">irregular</span>`:""}<span class="pill">${R.i+1} of ${R.queue.length}</span><button class="btn ghost" data-act="review-stop">Stop</button></div>`;
+    const head=`<div class="row"><h2 class="grow">${R.ch?"Step "+R.ch+" vocabulary":R.voice?"Voice review":"Review"}</h2>${c.irr?`<span class="pill bad">irregular</span>`:""}<span class="pill">${R.i+1} of ${R.queue.length}</span><button class="btn ghost" data-act="review-stop">Stop</button></div>`;
     const front=`<div class="muted small">${esc(ask[0])}</div><div class="front" lang="${ask[2]}">${esc(ask[1])}</div>${ask[3]?`<div class="muted small">${esc(ask[3])}</div>`:""}`;
     const back=`<div class="back" lang="${q.type==="es-en"?"en":"es"}">${esc(ans)}</div>${q.type==="conj"?conjTable(c,q):c.ex?`<div class="ex" lang="es">${esc(c.ex)}</div>`:""}`;
     const verdict=`<div><span class="pill ${R.match?"good":"bad"}">${R.match?"Correcto":"Not quite"}</span> <span class="muted small">${R.voice?"I heard":"You wrote"}: ${esc(R.heard||"nothing")}</span></div>${R.note?`<div class="muted small">${esc(R.note)}</div>`:""}`;
@@ -864,6 +882,15 @@ function viewCards(){
     ${todo?`<div class="row">${U.enriching?`<span class="busy">Working out which cards are verbs and how they conjugate…</span>`:`<span class="muted small grow">${todo} card${todo===1?" hasn't":"s haven't"} been checked for verb forms yet.</span><button class="btn" data-act="enrich">Add conjugations</button>`}</div>`:""}
     ${langPick()}
     ${V.kind()?"":`<p class="muted small">Voice review needs speech input, which this view doesn't offer. It works in Chrome on a phone or computer.</p>`}</div>
+  ${(()=>{ loadVocab(); const ch=U.vocCh||profile.step, w=chWords(ch), mine=chCards(ch), known=mine.filter(([,c])=>c.ivl>=21).length, seen=mine.filter(([,c])=>c.reps).length;
+    return `<div class="card stack"><strong>Vocabulary by chapter</strong>
+    <label for="voc-ch">Step${stepSelect("voc-ch",ch)}</label>
+    ${VOCAB==="fail"?`<p class="muted small">The book's word lists couldn't be loaded. ${window.PASO?"Check the data repository and token in Settings; vocab.json must be in that repository.":"Reload the page to try again."}</p>`
+    :typeof VOCAB!=="object"?`<div class="busy">Loading the book's word lists…</div>`
+    :!w.length?`<p class="muted small">The book lists no vocabulary for this step.</p>`
+    :`<p class="muted small">The book lists <b>${w.length}</b> words and phrases in this step. You have practiced ${seen} and know ${known} well. Each round asks up to 25 questions from this step only: words that are due first, then new ones.${mine.length<w.length?` Starting adds the ${w.length-mine.length} not yet in your deck.`:""}</p>
+      <div class="row"><button class="btn saf" data-act="voc-study">Study step ${ch}</button>${V.kind()?`<button class="btn" data-act="voc-study" data-voice="1">Study by voice</button>`:""}<button class="btn ghost" data-act="voc-list">${U.vocList?"Hide the words":"Show the words"}</button></div>
+      ${U.vocList?`<div class="list">${w.map(x=>`<div class="li"><span class="grow"><b lang="es">${esc(x[0])}</b> · ${esc(x[1])}</span></div>`).join("")}</div>`:""}`}</div>`; })()}
   ${status()}
   ${U.gen?`<div class="card stack"><strong>Choose the cards to keep</strong><div class="list">${U.gen.map((g,i)=>`<label class="li" style="flex-direction:row"><input type="checkbox" id="gen-${i}" checked><span class="grow"><b lang="es">${esc(g.es)}</b> · ${esc(g.en)} ${g.extra.v?`<span class="pill ${g.extra.irr?"bad":""}">${g.extra.irr?"irregular verb":"verb"}</span>`:""}<br><span class="muted small" lang="es">${esc(g.ex)}</span></span></label>`).join("")}</div>
     <div class="row"><button class="btn pri" data-act="gen-keep">Add to my deck</button><button class="btn ghost" data-act="gen-drop">Discard</button></div></div>`:
@@ -892,17 +919,41 @@ function cardRows(shown){
 
 /* ---------- tarea (homework list) ---------- */
 function addTask(t){ const id=root ? root.collection("tasks").doc().id : "local"+Date.now()+Math.random().toString(36).slice(2,6);
-  const x={...t,done:false,created:Date.now()}; tasks.set(id,x); if(root) root.collection("tasks").doc(id).set(x).catch(e=>console.error(e)); return id; }
+  const x={...t,done:false,created:t.created||Date.now()}; tasks.set(id,x); if(root) root.collection("tasks").doc(id).set(x).catch(e=>console.error(e)); return id; }
 function setTaskDone(id,done){ const t=tasks.get(id); if(!t) return; const x={...t,done,...(done?{doneAt:Date.now()}:{})}; tasks.set(id,x); if(root) root.collection("tasks").doc(id).set(x).catch(e=>console.error(e)); }
-async function hwExercise(req){
+const b64e = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const b64d = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0)));
+function readHomework(raw){                 // a link or code made on the teacher's page -> {from, due, imp, items} or null
+  try{
+    const code=String(raw||"").trim().replace(/^[\s\S]*tarea=/,"").replace(/[^A-Za-z0-9_-][\s\S]*$/,""); if(code.length<8 || code.length>12000) return null;
+    const j=JSON.parse(b64d(code)); if(!j || !Array.isArray(j.items)) return null;
+    const items=[];
+    for(const x of j.items.slice(0,40)){ if(!x) continue; const t=String(x.t||"").trim().slice(0,1500);
+      if(x.k==="b" && /^\d{1,2}\.\d{1,2}$/.test(String(x.id))) items.push({kind:"ex",book:String(x.id),title:"Exercise "+x.id+" (step "+String(x.id).split(".")[0]+")"});
+      else if(x.k==="v" && +x.ch>=1 && +x.ch<=30) items.push({kind:"vocab",ch:Math.floor(+x.ch),title:"Study the vocabulary of step "+Math.floor(+x.ch)});
+      else if(x.k==="n" && t) items.push({kind:"note",title:t});
+      else if((x.k==="c" || x.k==="e") && t) items.push({kind:"req",mode:x.k==="c"?"cards":"ex",title:t}); }
+    if(!items.length) return null;
+    let h=0; for(const c of code) h=(h*31+c.charCodeAt(0))|0;
+    return {from:String(j.from||"").trim().slice(0,40), due:/^\d{4}-\d{2}-\d{2}$/.test(j.due||"")?j.due:"", imp:"h"+(h>>>0).toString(36)+code.length, items};
+  }catch(_){ return null; }
+}
+function takeHomework(hw){
+  if([...tasks.values()].some(t=>t.imp===hw.imp)) return 0;
+  const base=Date.now();
+  hw.items.forEach((t,i)=>{ addTask({...t,imp:hw.imp,from:hw.from||"your teacher",...(hw.due?{due:hw.due}:{}),created:base+hw.items.length-i}); });
+  return hw.items.length;
+}
+const kindName = t => t.kind==="note"?"Note":t.kind==="cards"?"Flashcards":t.kind==="vocab"?"Vocabulary":t.kind==="req"?(t.mode==="cards"?"Flashcards to create":"Exercise to create"):"Exercise";
+async function hwExercise(req,extra){
   const r=await ask(`Write an original Spanish practice exercise for an adult English speaker at A2 to B1. In their course, ${focusText()}.
 The learner's request for this homework: ${req.slice(0,1500)}
 Follow the request for topic, format and length (default 10 items, at most 20). Use everyday vocabulary and make sure each item has one clearly best answer. Write your own sentences; do not reproduce textbook sentences.
 Also pick which course step (1 to 30) it fits best from this list: ${STEPS.map((x,i)=>(i+1)+" "+x).join("; ")}.
 Return ONLY a JSON object: {"title": short English title, "instructions": one English sentence telling the learner what to do, "step": number, ${ITEM_SHAPE}}`);
-  const x=cleanSet(r,{src:"new"}), id=newSetId(); saveSet(id,x); addTask({kind:"ex",set:id,title:x.title});
+  const x=cleanSet(r,{src:"new"}), id=newSetId(); saveSet(id,x); addTask({kind:"ex",set:id,title:x.title,...(extra||{})});
 }
-async function hwCards(req){
+async function hwCards(req,extra){
   const have=[...cards.values()].slice(0,250).map(c=>c.es);
   const r=await ask(`Choose Spanish vocabulary flashcards for an adult English speaker at A2 to B1. In their course, ${focusText()}.
 The learner's request for this homework: ${req.slice(0,1500)}
@@ -912,7 +963,7 @@ For each card also say whether it is a verb. ${CONJ_SHAPE}
 Return ONLY a JSON array: [{"es": the Spanish word or short phrase (nouns with their article, verbs as infinitives), "en": the English meaning, "ex": one short, natural Spanish example sentence, "verb": true or false, "irregular": true or false, "pres": [5 forms], "pret": [5 forms], "imp": [5 forms]}] (leave out the three tense arrays when "verb" is false)`);
   const list=(Array.isArray(r)?r:[]).filter(x=>x&&x.es&&x.en).slice(0,20); if(!list.length) throw {code:"bad_json"};
   let n=0; list.forEach(x=>{ if(newCard(x.es,x.en,x.ex,profile.step,verbFields(x))) n++; });
-  addTask({kind:"cards",title:"Review "+n+" new flashcard"+(n===1?"":"s")+": "+req.slice(0,80),words:list.map(x=>String(x.es)).join(", ").slice(0,400)});
+  addTask({kind:"cards",title:"Review "+n+" new flashcard"+(n===1?"":"s")+": "+req.slice(0,80),words:list.map(x=>String(x.es)).join(", ").slice(0,400),...(extra||{})});
 }
 function viewTarea(){
   loadBook();
@@ -923,11 +974,14 @@ function viewTarea(){
   return `<h2>Tarea</h2>
   <p class="muted">${list.length?(left?`${left} to do, ${list.length-left} done.`:"Everything is done. ¡Buen trabajo!"):"Your homework list is empty. Add to it below."}</p>
   ${status()}
+  ${U.hwIn?`<div class="card stack" style="border-color:var(--saffron)"><strong>New homework from ${esc(U.hwIn.from||"your teacher")}${U.hwIn.due?" · due "+esc(U.hwIn.due):""}</strong>
+    <div class="list">${U.hwIn.items.map(t=>`<div class="li"><span class="grow">${esc(t.title.slice(0,200))}<br><span class="muted small">${kindName(t)}</span></span></div>`).join("")}</div>
+    <div class="row"><button class="btn pri" data-act="hw-take">Add to my Tarea</button><button class="btn ghost" data-act="hw-skip">Ignore</button></div></div>`:""}
   ${list.length?`<div class="card"><div class="list">${list.map(([id,t])=>{ const st=t.kind==="ex"?sets.get(t.book?"book-"+t.book:t.set):null;
     return `<div class="li task ${t.done?"done":""}"><input type="checkbox" id="hw-done-${esc(id)}"${t.done?" checked":""} aria-label="Done: ${esc(t.title.slice(0,60))}">
       <span class="grow">${t.kind==="note"?`<span class="transcript">${esc(t.title)}</span>`:`<b>${esc(t.title)}</b>`}${st&&st.done?" "+TICK:""}<br>
-        <span class="muted small">${t.kind==="note"?"Note":t.kind==="cards"?"Flashcards · "+esc(t.words||""):"Exercise"+(st&&st.last?` · last ${st.last.ok}/${st.last.total}`:"")} · added ${new Date(t.created).toLocaleDateString()}</span></span>
-      ${t.kind==="note"?"":`<button class="btn pri" data-act="hw-open" data-id="${esc(id)}"${U.busy?" disabled":""}>${t.kind==="cards"?"Review":"Open"}</button>`}
+        <span class="muted small">${kindName(t)}${t.kind==="cards"?" · "+esc(t.words||""):""}${st&&st.last?` · last ${st.last.ok}/${st.last.total}`:""}${t.from?" · from "+esc(t.from):""}${t.due?" · due "+esc(t.due):""} · added ${new Date(t.created).toLocaleDateString()}</span></span>
+      ${t.kind==="note"?"":`<button class="btn pri" data-act="hw-open" data-id="${esc(id)}"${U.busy?" disabled":""}>${t.kind==="cards"?"Review":t.kind==="req"?"Create":t.kind==="vocab"?"Study":"Open"}</button>`}
       <button class="btn ghost danger" data-act="hw-del" data-id="${esc(id)}">${U.armed==="t"+id?"Sure?":"Remove"}</button></div>`; }).join("")}</div></div>`:""}
   <div class="card stack"><strong>Add exercises I already have</strong>
     <div class="row"><span class="muted small grow">Pick from the textbook's exercises or from My exercises.</span><button class="btn" data-act="hw-pick">${U.hwPick?"Hide":"Choose exercises"}</button></div>
@@ -939,6 +993,11 @@ function viewTarea(){
     <label for="hw-files">Photos, screenshots or a PDF (first 4 pages)<input type="file" id="hw-files" accept="image/*,application/pdf,.pdf" multiple></label>
     <label for="hw-text">Or paste the exercise text<textarea id="hw-text" lang="es"></textarea></label>
     <div class="row"><button class="btn pri" data-act="hw-upload"${U.busy?" disabled":""}>Add to my Tarea</button></div></div>
+  <div class="card stack"><strong>Homework from my teacher</strong>
+    <p class="muted small">Your teacher fills in a simple page, with no account or password, and sends you a link. Open the link, or paste it here, and her assignments join this list. She can't see your answers or scores.</p>
+    ${window.PASO?`<div class="row"><span class="muted small grow" style="overflow-wrap:anywhere">${esc(new URL("teacher.html",location.href).href)}</span><button class="btn" data-act="hw-share">Send her the page</button></div>`:`<p class="muted small">Her page is <b>teacher.html</b> at your app's own web address.</p>`}
+    <label for="hw-code">Paste the homework link or message she sent<textarea id="hw-code" autocomplete="off" spellcheck="false"></textarea></label>
+    <div class="row"><button class="btn pri" data-act="hw-paste">Add her homework</button></div></div>
   <div class="card stack"><strong>Ask for practice</strong>
     <label for="hw-ask">Say what you want, for example "15 cards of food words for a restaurant" or "an exercise on preterite vs imperfect with travel sentences"<textarea id="hw-ask"></textarea></label>
     <div class="row"><button class="btn pri" data-act="hw-make" data-kind="ex"${U.busy?" disabled":""}>Make an exercise</button><button class="btn pri" data-act="hw-make" data-kind="cards"${U.busy?" disabled":""}>Make flashcards</button></div></div>
@@ -1022,6 +1081,8 @@ const ACT = {
   "show-en"(b){ const m=S.chat.msgs[b.dataset.i]; m.show=!m.show; render(); },
   "keep-word"(b){ const w=S.chat.msgs[b.dataset.i].words[b.dataset.j]; newCard(w.es,w.en,S.chat.msgs[b.dataset.i].es,profile.step); w.kept=true; render(); enrich(); },
 
+  "voc-study"(b){ startChapter(U.vocCh||profile.step,!!b.dataset.voice); },
+  "voc-list"(){ U.vocList=!U.vocList; render(); },
   review(){ startReview(false); }, "review-voice"(){ startReview(true); }, "review-any"(){ startReview(false,true); },
   "review-stop"(){ if(V.live) V.stop(); hush(); R=null; U.cards="home"; render(); },
   flip(){ R.flipped=!R.flipped; render(); if(R.flipped && R.q.type==="en-es"){ const c=cards.get(R.queue[R.i].id); c && say(c.es,"es"); } },
@@ -1075,10 +1136,18 @@ const ACT = {
   "book-run"(b){ openBook(b.dataset.id); },
   "run-next"(){ const nx=nextBook(sets.get(S.run.id)); if(nx){ U.err=""; U.bookCh=nx.ch; openBook(nx.id); } },
   "run-close"(){ S.run=null; U.err=""; if(U.fromHw){ U.fromHw=false; location.hash="#tarea"; } else render(); },
+  "hw-paste"(){ const hw=readHomework($("#hw-code").value); if(!hw){ U.err="That doesn't look like a homework link. Paste the whole link or message your teacher sent."; render(); return; } U.hwIn=hw; U.err=""; render(); $("#main").scrollTop=0; },
+  "hw-take"(){ const n=takeHomework(U.hwIn); U.hwIn=null; U.err=n?"":"That homework is already on your list."; render(); },
+  "hw-skip"(){ U.hwIn=null; render(); },
+  "hw-share"(){ const url=new URL("teacher.html",location.href).href, text="Here is the page for assigning my Spanish homework: "+url;
+    (navigator.share ? navigator.share({text}).catch(()=>{}) : navigator.clipboard.writeText(text).then(()=>{ U.err="Copied. Paste it into a message to your teacher."; render(); },()=>{})); },
   "hw-pick"(){ U.hwPick=!U.hwPick; render(); },
   "hw-add"(b){ const d=b.dataset; addTask(d.book?{kind:"ex",book:d.book,title:"Exercise "+d.book+" (step "+d.step+")"}:{kind:"ex",set:d.set,title:(sets.get(d.set)||{}).title||"Exercise"}); render(); },
   "hw-open"(b){ const t=tasks.get(b.dataset.id); if(!t) return;
     if(t.kind==="cards"){ location.hash="#cards"; return; }
+    if(t.kind==="vocab"){ U.vocCh=t.ch; location.hash="#cards"; return; }
+    if(t.kind==="req"){ const id=b.dataset.id, extra={from:t.from,imp:t.imp,...(t.due?{due:t.due}:{})};
+      busy(t.mode==="cards"?"Choosing flashcards":"Writing your exercise",async()=>{ await (t.mode==="cards"?hwCards(t.title,extra):hwExercise(t.title,extra)); tasks.delete(id); root && root.collection("tasks").doc(id).delete().catch(()=>{}); }); return; }
     if(t.book && !Array.isArray(BOOK)){ U.err="The book's exercises haven't loaded yet. Try again in a moment."; render(); return; }
     if(t.set && !sets.get(t.set)){ U.err="That exercise was deleted from My exercises."; render(); return; }
     U.fromHw=true; location.hash="#practice"; setTimeout(()=>{ U.fromHw=true; t.book?openBook(t.book):startRun(t.set); },0); },
@@ -1118,6 +1187,7 @@ document.addEventListener("keydown",e=>{ if(e.key==="Enter" && e.target.id==="ch
 document.addEventListener("change",e=>{
   if(S.run && /^ans-\d+$/.test(e.target.id) && e.target.type==="checkbox"){ readAnswers(); return; }
   if(/^hw-done-/.test(e.target.id)){ setTaskDone(e.target.id.slice(8),e.target.checked); render(); return; }
+  if(e.target.id==="voc-ch"){ U.vocCh=+e.target.value; render(); return; }
   if(e.target.id==="hw-ch"){ U.hwCh=+e.target.value; render(); return; }
   if(e.target.id==="note-files"){ takeFiles(e.target.files); return; }
   if(e.target.id==="es-lang"){ esLang=e.target.value; try{ localStorage.setItem("paso.eslang",esLang); }catch(_){ } }
@@ -1133,14 +1203,14 @@ document.addEventListener("input",e=>{
 addEventListener("dragover",e=>{ if(e.dataTransfer && [...e.dataTransfer.types].includes("Files")){ e.preventDefault(); const d=$("#drop"); d && d.classList.add("over"); } });
 addEventListener("dragleave",()=>{ const d=$("#drop"); d && d.classList.remove("over"); });
 addEventListener("drop",e=>{ if(e.dataTransfer && e.dataTransfer.files.length){ e.preventDefault(); takeFiles(e.dataTransfer.files); } });
-addEventListener("hashchange",()=>{ if(V.live) V.stop(); if(tab()!=="practice") U.fromHw=false; U.err=""; U.note=""; U.armed=""; if(tab()!=="cards"&&R){ R=null; U.cards="home"; } render(); $("#main").scrollTop=0; });
+addEventListener("hashchange",()=>{ const inc=/^#tarea=/.test(location.hash); catchHomework(); if(inc){ render(); return; } if(V.live) V.stop(); if(tab()!=="practice") U.fromHw=false; U.err=""; U.note=""; U.armed=""; if(tab()!=="cards"&&R){ R=null; U.cards="home"; } render(); $("#main").scrollTop=0; });
 
 /* ---------- start ---------- */
 function start(saved){
   if(saved && saved.chat && Array.isArray(saved.chat.msgs)) S.chat=saved.chat;
   if(saved && saved.run) S.run=saved.run;
   if(!SCENES[S.chat.scene]) S.chat.scene="libre";
-  render();
+  catchHomework(); render();
   const c=window.claude;
   c && c.hot && c.hot.snapshot && c.hot.snapshot(()=>{ readAnswers(); return {chat:S.chat,run:S.run}; });
   if(!c || !c.use){ store="none"; setSync(); return; }
